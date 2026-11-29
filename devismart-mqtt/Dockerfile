@@ -8,9 +8,8 @@ LABEL io.hass.arch="amd64 aarch64"
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-		xmlstarlet \
 		maven \
-        openjdk-${JAVA_VERSION}-jre-headless \
+        openjdk-${JAVA_VERSION}-jdk-headless \
         zip && \
     c_rehash && \
     apt-get clean && \
@@ -24,10 +23,6 @@ WORKDIR /app
 COPY bridge/src ./src
 COPY bridge/pom.xml ./pom.xml
 COPY bridge/auto-discovery-templates ./auto-discovery-templates
-
-# change Java version to 17 (21 in latest versions)
-RUN xmlstarlet ed --inplace -N pom=http://maven.apache.org/POM/4.0.0 -u "/pom:project/pom:properties/pom:maven.compiler.source" --value "21" ./pom.xml
-RUN xmlstarlet ed --inplace -N pom=http://maven.apache.org/POM/4.0.0 -u "/pom:project/pom:properties/pom:maven.compiler.target" --value "21" ./pom.xml
 
 # download dependencies
 RUN mvn dependency:go-offline

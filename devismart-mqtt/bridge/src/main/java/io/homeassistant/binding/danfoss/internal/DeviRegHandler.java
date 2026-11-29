@@ -22,7 +22,6 @@ import java.text.DateFormat;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 import io.homeassistant.devi.mqtt.service.ScheduleManager;
@@ -69,8 +68,8 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     // Some thermostats send MDG_CONNECTED_TO_SERVER as ON, OFF, OFF every ~7 s while their data
     // keeps flowing through the cloud: OFF is only reported once no ON came for this long
     private static final long CLOUD_DISCONNECTED_DELAY_S = 30;
-    private @Nullable Boolean cloudConnected;
-    private @Nullable ScheduledFuture<?> cloudDisconnectedReport;
+    private final DelayedOffSwitch cloudConnected = new DelayedOffSwitch(scheduler, CLOUD_DISCONNECTED_DELAY_S,
+            TimeUnit.SECONDS, on -> updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.from(on)));
 
     public DeviRegHandler(Thing thing) {
         super(thing);
@@ -390,7 +389,7 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     @Override
     public void dispose() {
         connHandler.dispose();
-        cancelCloudDisconnectedReport();
+        cloudConnected.cancel();
     }
 
     private void reportTemperature(String ch, double temp) {
@@ -424,40 +423,6 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     private void reportSwitch(String ch, boolean on) {
         logger.trace("Received {} = {}", ch, on);
         updateState(ch, OnOffType.from(on));
-    }
-
-    private synchronized void reportCloudConnected(boolean on) {
-        logger.trace("Received {} = {}", CHANNEL_MDG_CONNECTED_TO_CLOUD, on);
-        if (on) {
-            cancelCloudDisconnectedReport();
-            if (!Boolean.TRUE.equals(cloudConnected)) {
-                cloudConnected = true;
-                updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.ON);
-            }
-        } else if (!Boolean.FALSE.equals(cloudConnected) && cloudDisconnectedReport == null) {
-            cloudDisconnectedReport = scheduler.schedule(this::reportCloudDisconnected,
-                    CLOUD_DISCONNECTED_DELAY_S, TimeUnit.SECONDS);
-        }
-    }
-
-    private synchronized void reportCloudDisconnected() {
-        ScheduledFuture<?> pending = cloudDisconnectedReport;
-        // cancel(false) does not stop a run already waiting for the lock: bail out if this run was
-        // cancelled (field cleared) or superseded by a newer report that is not due yet
-        if (pending == null || pending.getDelay(TimeUnit.NANOSECONDS) > 0) {
-            return;
-        }
-        cloudDisconnectedReport = null;
-        cloudConnected = false;
-        updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.OFF);
-    }
-
-    private synchronized void cancelCloudDisconnectedReport() {
-        ScheduledFuture<?> pending = cloudDisconnectedReport;
-        if (pending != null) {
-            pending.cancel(false);
-            cloudDisconnectedReport = null;
-        }
     }
 
     private void reportDecimal(String ch, long value) {
@@ -599,9 +564,12 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
             case SCHEDULER_SETPOINT_MAX_FLOOR:
                 reportTemperature(CHANNEL_SETPOINT_MAX_FLOOR, pkt.getDecimal());
                 break;
-            case MDG_CONNECTED_TO_SERVER:
-                reportCloudConnected(pkt.getBoolean());
+            case MDG_CONNECTED_TO_SERVER: {
+                boolean on = pkt.getBoolean();
+                logger.trace("Received {} = {}", CHANNEL_MDG_CONNECTED_TO_CLOUD, on);
+                cloudConnected.update(on);
                 break;
+            }
             case SCHEDULER_WEEK:
                 byte[] shBuffer1 = pkt.getArray();
                 if(scheduleManager.putScheduleBytes(shBuffer1)) {

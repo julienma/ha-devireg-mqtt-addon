@@ -21,24 +21,6 @@ public class MQTTService {
         this.password = password;
     }
 
-    private InputCommand getInputCommand(String topicFullPath, String payload) {
-        String[] parts = topicFullPath.split("/");
-        int length = parts.length;
-
-        if (length != 4) { // devi/command/10159384/sensor_heating_state
-            throw new IllegalArgumentException("Input string does not have enough parts");
-        }
-
-        InputCommand inputCommand = new InputCommand();
-
-        inputCommand.deviceId = parts[length - 2];
-        inputCommand.sensorName = parts[length - 1];
-        inputCommand.topicFullPath = topicFullPath;
-        inputCommand.payload = payload;
-
-        return inputCommand;
-    }
-
     public void registerMediator(Mediator inputCommandMediator) {
         this.inputCommandMediator = inputCommandMediator;
     }
@@ -148,7 +130,7 @@ public class MQTTService {
 
             try {
                 // An exception thrown from messageArrived would make Paho drop the connection
-                InputCommand inputCmd = getInputCommand(topic, payload);
+                InputCommand inputCmd = InputCommand.parse(topic, payload);
 
                 System.out.println(inputCmd.toString());
 
