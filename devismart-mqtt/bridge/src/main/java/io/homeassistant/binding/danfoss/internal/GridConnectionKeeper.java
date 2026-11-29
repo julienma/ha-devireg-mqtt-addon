@@ -31,7 +31,7 @@ public class GridConnectionKeeper {
 
         if (g_Conn.getState() != Connection.State.CONNECTED) {
             try {
-                g_Conn.connect(DanfossGrid.SERVERS);
+                g_Conn.connect(DanfossGrid.servers());
             } catch (IOException | InterruptedException | ExecutionException | TimeoutException
                     | RuntimeException e) {
                 // Never reuse a GridConnection whose connect() failed: opensdg_java 1.0.0 can

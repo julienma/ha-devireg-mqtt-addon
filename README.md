@@ -7,7 +7,7 @@ et [OpenSDG](https://github.com/Sonic-Amiga/opensdg-java).
 
 ## Ce qui change par rapport à l'original
 
-- **Liste complète des 8 serveurs du cloud Danfoss** (SecureDeviceGrid). opensdg n'en connaissait
+- **Liste complète des serveurs du cloud Danfoss** (SecureDeviceGrid), rafraîchie par DNS à chaque connexion. opensdg n'en connaissait
   que 4 : les thermostats enregistrés sur les autres étaient injoignables
   (`Connection refused by grid: 1`).
 - Thread dédié pour le keepalive du cloud.
@@ -44,25 +44,20 @@ automatique) : les deux utilisent le port 8000.
 La configuration, l'appairage des thermostats et la sauvegarde de l'identité sont décrits
 dans l'onglet **Documentation** de l'add-on ([DOCS.md](devismart-mqtt/DOCS.md)).
 
-## Mettre à jour la liste des serveurs
+## Liste des serveurs du cloud
 
-Les thermostats et l'app n'utilisent aucun DNS : les serveurs du cloud sont des IP en dur. Si
-Danfoss en ajoute, le pont ne les connaîtra pas. À vérifier en cas de nouveaux
-`Connection refused by grid: 1`.
+Les thermostats trouvent les serveurs du cloud en résolvant `mdg-danfoss.hosted.trifork.com`.
+Le pont fait de même à chaque connexion au cloud, et fusionne la réponse avec une liste intégrée,
+utilisée seule si le DNS échoue. Un serveur ajouté par Danfoss est donc pris en compte sans mise à
+jour de l'add-on ; le journal l'indique (`… returned servers missing from the built-in list`).
 
-Depuis un routeur qui voit le trafic des thermostats (par exemple une gateway UniFi en SSH),
-remplacer `<interface>` par l'interface du réseau des thermostats et les `<ip_thermostat_N>`
-par leurs adresses :
+Pour voir la liste actuelle :
 
 ```bash
-tcpdump -i <interface> -n 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 and dst port 443 and (src host <ip_thermostat_1> or src host <ip_thermostat_2>)'
+dig +short mdg-danfoss.hosted.trifork.com
 ```
 
-Les thermostats ne parlent qu'au cloud : toute destination en 443 est un serveur. Les
-connexions durent longtemps ; couper le courant d'un thermostat pendant la capture pour le voir
-choisir un serveur.
-
-Liste au 2026-09-08, dans
+Liste intégrée, au 2026-11-29, dans
 [`DanfossGrid.java`](devismart-mqtt/bridge/src/main/java/io/github/sonic_amiga/opensdg/java/DanfossGrid.java) :
 
 ```
@@ -70,5 +65,6 @@ Liste au 2026-09-08, dans
 5.179.92.171  5.179.92.172  5.179.92.180  5.179.92.182
 ```
 
-Pour ajouter une IP : la mettre dans `DanfossGrid.java`, incrémenter `version` dans
-[`devismart-mqtt/config.yaml`](devismart-mqtt/config.yaml), pousser. HA proposera la mise à jour.
+Si le journal signale de nouveaux serveurs, les ajouter à `KNOWN_SERVERS` dans `DanfossGrid.java`
+(pour qu'ils restent disponibles si le DNS tombe), incrémenter `version` dans
+[`devismart-mqtt/config.yaml`](devismart-mqtt/config.yaml) et pousser.

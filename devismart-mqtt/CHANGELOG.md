@@ -1,4 +1,9 @@
 <!-- https://developers.home-assistant.io/docs/add-ons/presentation#keeping-a-changelog -->
+## 0.5.3-patched
+- The grid server list is now refreshed from DNS (mdg-danfoss.hosted.trifork.com, the hostname the
+  thermostats resolve) on every connection to the grid, merged with the built-in list. Servers added
+  by Danfoss are picked up without an update; if the lookup fails, the built-in list is used
+
 ## 0.5.2-patched
 - MQTT commands received while a thermostat is not connected are now logged as a warning
   ("Command … dropped: thermostat … is not connected") instead of being silently discarded
