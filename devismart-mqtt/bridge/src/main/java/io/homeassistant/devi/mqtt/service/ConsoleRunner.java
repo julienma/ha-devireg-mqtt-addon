@@ -100,10 +100,11 @@ public class ConsoleRunner {
         JsonObject mqttConfig = gson.fromJson(new JsonReader(new FileReader(mqttConfigFile)), JsonObject.class);
         String mqttHost = mqttConfig.get("host").getAsString();
         String mqttPort = mqttConfig.get("port").getAsString();
-        String mqttUser = mqttConfig.get("user").getAsString();
-        String mqttPassword = mqttConfig.get("password").getAsString();
+        // Optional in the add-on options: absent once unset in the Configuration tab
+        String mqttUser = optionalString(mqttConfig, "user");
+        String mqttPassword = optionalString(mqttConfig, "password");
 
-        commandMediator = new CommandMediator();
+        commandMediator = new CommandMediator(parseReplayMinutes(params.getOrDefault("command-replay-minutes", "10")));
         mqttService = new MQTTService(mqttHost, mqttPort, mqttUser, mqttPassword);
         mqttService.registerMediator(commandMediator);
         mqttService.start();
@@ -131,6 +132,20 @@ public class ConsoleRunner {
             } catch (RuntimeException e) {
                 logger.error("Skipping room {} of {}: {}", room, deviConfigPath, e.toString());
             }
+        }
+    }
+
+    static String optionalString(JsonObject config, String key) {
+        JsonElement value = config.get(key);
+        return value == null || value.isJsonNull() ? "" : value.getAsString();
+    }
+
+    static long parseReplayMinutes(String value) {
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            logger.error("Invalid --command-replay-minutes {}, using 10", value);
+            return 10;
         }
     }
 
@@ -163,6 +178,14 @@ public class ConsoleRunner {
                         params.put("help", "true");
                     }
                     break;
+                case "--command-replay-minutes":
+                    if (i + 1 < args.length) {
+                        params.put("command-replay-minutes", args[++i]);
+                    } else {
+                        logger.error("Missing value for --command-replay-minutes");
+                        params.put("help", "true");
+                    }
+                    break;
                 case "--help":
                     params.put("help", "true");
                     break;
@@ -182,6 +205,7 @@ public class ConsoleRunner {
         System.out.println("  --auto-discovery-templates <path>  Path to the auto-discovery templates. Default: auto-discovery-templates");
         System.out.println("  --mqtt-config <path>               Path to the MQTT configuration file. Default: mqtt_config.json");
         System.out.println("  --devi-config <path>               Path to the Devi configuration file. Default: devi_config.json");
+        System.out.println("  --command-replay-minutes <minutes>  Max age of a command sent to a disconnected thermostat to be replayed on reconnection, 0 to drop it. Default: 10");
         System.out.println("  --help                             Display this help message.");
     }
 

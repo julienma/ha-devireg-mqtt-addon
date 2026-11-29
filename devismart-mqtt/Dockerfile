@@ -38,14 +38,13 @@ RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
         locales \
         locales-all \
+        curl \
+        jq \
         openjdk-${JAVA_VERSION}-jre-headless \
         zip && \
     c_rehash && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
-	
-# ssh server 
-RUN apt-get update && apt-get install -y python3
 
 
 # Set the working directory inside the container

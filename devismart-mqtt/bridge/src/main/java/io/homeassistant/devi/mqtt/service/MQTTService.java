@@ -76,8 +76,13 @@ public class MQTTService {
             client.setTimeToWait(10_000);
             options = new MqttConnectOptions();
             options.setCleanSession(true);
-            options.setUserName(username);
-            options.setPassword(password.toCharArray());
+            // No credentials: anonymous connection rather than an empty user name
+            if (username != null && !username.isEmpty()) {
+                options.setUserName(username);
+            }
+            if (password != null && !password.isEmpty()) {
+                options.setPassword(password.toCharArray());
+            }
             // Paho reconnects by itself after a connection loss (1 s to 2 min backoff);
             // the subscription is renewed in connectComplete() since the session is clean
             options.setAutomaticReconnect(true);

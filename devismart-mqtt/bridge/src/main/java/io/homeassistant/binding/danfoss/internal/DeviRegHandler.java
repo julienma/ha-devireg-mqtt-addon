@@ -71,8 +71,15 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     private final DelayedOffSwitch cloudConnected = new DelayedOffSwitch(scheduler, CLOUD_DISCONNECTED_DELAY_S,
             TimeUnit.SECONDS, on -> updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.from(on)));
 
+    private volatile @Nullable Runnable onlineListener;
+
     public DeviRegHandler(Thing thing) {
         super(thing);
+    }
+
+    /** Called each time the thermostat comes online. */
+    public void setOnlineListener(Runnable listener) {
+        onlineListener = listener;
     }
 
     public boolean isConnected() {
@@ -754,5 +761,10 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
 		
 		updateState(CHANNEL_DEVICE_CONNECTED, OnOffType.from(status==ThingStatus.ONLINE));
 		updateState(CHANNEL_DEVICE_CONNECTED_STATUS, new StringType(String.format("%s;%s;%s", status.toString(), statusDetail.toString(), description)) );
+
+        Runnable listener = onlineListener;
+        if (status == ThingStatus.ONLINE && listener != null) {
+            listener.run();
+        }
     }
 }

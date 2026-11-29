@@ -10,13 +10,22 @@ est donné par `docker ps --format '{{.Names}}' | grep devismart`.
 
 ## 1. Configuration
 
-Onglet **Configuration** : hôte `core-mosquitto` (broker Mosquitto de HA), port `1883`,
-utilisateur et mot de passe MQTT.
+Onglet **Configuration** :
+
+- **MQTT** : laisser l'utilisateur vide pour utiliser automatiquement le broker Mosquitto de HA
+  et les identifiants qu'il fournit (`Using the MQTT broker provided by Home Assistant` dans le
+  journal). Sinon renseigner hôte (`core-mosquitto` pour l'add-on Mosquitto), port, utilisateur
+  et mot de passe.
+- **Niveau de journalisation** : `debug` affiche chaque message publié sur MQTT.
+- **Délai de rejeu des commandes** (10 min par défaut) : une commande envoyée depuis HA pendant
+  qu'un thermostat est déconnecté lui est transmise à sa reconnexion si elle a moins de ce délai,
+  sinon elle est abandonnée (`Command … dropped` dans le journal). `0` désactive le rejeu.
 
 Au premier démarrage, le journal affiche `devi_config.json not found` / `Running in waiting mode` :
-l'add-on attend d'être appairé.
+l'add-on attend d'être appairé, et démarre tout seul une fois l'appairage terminé.
 
-Si l'add-on Devismart MQTT d'origine est installé, l'arrêter : les deux utilisent le port 8000.
+Si l'add-on Devismart MQTT d'origine est installé, l'arrêter : les deux publient sur les mêmes
+topics MQTT.
 
 ## 2. Prérequis à l'appairage : tous les thermostats joignables
 
@@ -53,9 +62,10 @@ perdre oblige à ré-appairer, donc à réunir à nouveau tous les thermostats.
 
 ## 5. Vérifier
 
-Redémarrer l'add-on. Dans le journal :
+Dans le journal :
 
-- `Config Exists!` puis `Successfully connected to Danfoss grid` ;
+- `Config Exists!`, puis `Connected to broker` et `Subscribed to devi/command/# …` ;
+- `Successfully connected to Danfoss grid` ;
 - `Connection established` pour chaque thermostat ;
 - en cas d'échec : `Reconnecting to peer … in N s`, N augmentant de 10 à 300 s.
 

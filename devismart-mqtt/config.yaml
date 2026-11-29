@@ -9,8 +9,6 @@ arch:
   - amd64
 init: false
 startup: application
-ports:
-  8000/tcp: 8000
 services:
   - mqtt:need
 map:
@@ -21,9 +19,11 @@ options:
   user: ""
   password: ""
   log_level: info
+  command_replay_minutes: 10
 schema:
   host: str
   port: port
-  user: str
-  password: password
+  user: str?
+  password: password?
   log_level: list(trace|debug|info|notice|warning|error|fatal)?
+  command_replay_minutes: int(0,1440)?

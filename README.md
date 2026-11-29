@@ -43,7 +43,7 @@ Installer ensuite **Devismart MQTT (patched)**. L'add-on est compilé sur la mac
 compter 10 à 20 minutes. Architectures : `aarch64`, `amd64`.
 
 ⚠️ Si l'add-on Devismart MQTT d'origine est installé, l'arrêter (et désactiver son démarrage
-automatique) : les deux utilisent le port 8000.
+automatique) : les deux publient sur les mêmes topics MQTT.
 
 La configuration, l'appairage des thermostats et la sauvegarde de l'identité sont décrits
 dans l'onglet **Documentation** de l'add-on ([DOCS.md](devismart-mqtt/DOCS.md)).
