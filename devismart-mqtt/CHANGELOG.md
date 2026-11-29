@@ -1,4 +1,23 @@
 <!-- https://developers.home-assistant.io/docs/add-ons/presentation#keeping-a-changelog -->
+## 0.5.5-patched
+- Prebuilt images (ghcr.io/julienma/{arch}-addon-devismart-mqtt): installs and updates download the
+  image instead of compiling the bridge on the Home Assistant host for 10 to 20 minutes
+- Entities become unavailable when the bridge stops (MQTT Last Will on devi/bridge/status) or when
+  their thermostat is disconnected, instead of showing stale values. Applies to custom templates too
+- Discovery and states are republished when Home Assistant restarts and after a broker reconnection:
+  entities no longer stay unknown, and states produced while disconnected are no longer lost
+- A command sent to a disconnected thermostat is sent when it reconnects, if it is younger than the
+  new "command replay window" option (10 min by default, 0 to drop it as before)
+- MQTT broker and credentials are taken from Home Assistant when no MQTT user is set
+- The bridge restarts by itself after a fatal error or running out of memory (256 MB heap), and a
+  broken room or template is skipped instead of stopping everything
+- New "log level" option; each published message is only logged at debug
+- Waiting mode: no more web server on port 8000, the bridge starts once the thermostats are paired
+- Retained commands are ignored (they were replayed on every reconnection)
+- protobuf-java 3.25.9 (CVE-2024-7254), logback 1.5.38 (CVE-2024-12798, CVE-2024-12801,
+  CVE-2025-11226 and others)
+- Unit and integration tests, run by GitHub Actions with the image build
+
 ## 0.5.4-patched
 - MQTT: a publish error or concurrent reconnect while the client was already connected sent the
   bridge into an endless "Client is connected (32100)" retry loop every 5 s, with a stack trace

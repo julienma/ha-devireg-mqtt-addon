@@ -1,4 +1,5 @@
-# Local add-on: built on the Home Assistant host (no prebuilt image).
+# Base image read by .github/workflows/images.yml (the Supervisor pulls the prebuilt image from
+# config.yaml "image"; it only builds from here if that line is removed).
 # Debian base needed for apt-get + openjdk-21 (the Supervisor default base is Alpine).
 build_from:
   aarch64: "ghcr.io/home-assistant/aarch64-base-debian:latest"

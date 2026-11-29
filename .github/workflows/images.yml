@@ -1,0 +1,101 @@
+name: Images
+
+# Builds the add-on image for each architecture: checked on pull requests, published to GHCR
+# from main as ghcr.io/<owner>/<arch>-addon-devismart-mqtt:<version> (config.yaml "image")
+
+on:
+  push:
+    branches: [main]
+    paths: [devismart-mqtt/**, .github/workflows/images.yml]
+  pull_request:
+    paths: [devismart-mqtt/**, .github/workflows/images.yml]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and overwrite the image of the current version
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Two runs of the same ref must not both pass the "already published" check and push the same tag
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Only main publishes: a pull request or a manual run on another branch only checks the build
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  # A version is only published once its tests pass
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Image ${{ matrix.arch }}
+    needs: test
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm # native: no QEMU emulation for the Maven build
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the add-on version
+        id: meta
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' devismart-mqtt/config.yaml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          base=$(sed -n 's/^  ${{ matrix.arch }}: "\(.*\)"$/\1/p' devismart-mqtt/build.yaml)
+          test -n "$base"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.arch }}-addon-devismart-mqtt" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Home Assistant never pulls a version it already has: an image is not replaced once
+      # published, a change needs a version bump
+      - name: Check whether this version is already published
+        id: published
+        if: env.PUBLISH == 'true'
+        run: |
+          if [ "${{ inputs.force }}" != "true" ] && docker manifest inspect "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}" > /dev/null 2>&1; then
+            echo "Already published, skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.published.outputs.skip != 'true'
+
+      - uses: docker/build-push-action@v6
+        if: steps.published.outputs.skip != 'true'
+        with:
+          context: devismart-mqtt
+          push: ${{ env.PUBLISH == 'true' }}
+          build-args: |
+            BUILD_FROM=${{ steps.meta.outputs.base }}
+            BUILD_ARCH=${{ matrix.arch }}
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+          labels: |
+            io.hass.type=addon
+            io.hass.name=Devismart MQTT (patched)
+            io.hass.version=${{ steps.meta.outputs.version }}
+            io.hass.arch=${{ matrix.arch }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}

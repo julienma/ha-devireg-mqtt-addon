@@ -16,6 +16,13 @@ et [OpenSDG](https://github.com/Sonic-Amiga/opensdg-java).
 - Toute erreur pendant la connexion déclenche une reconnexion, sans doublons.
 - Connexion MQTT : reconnexion gérée par Paho, abonnement aux commandes renouvelé après chaque
   reconnexion, plus de boucle infinie `Client is connected (32100)`.
+- Entités indisponibles quand le pont s'arrête ou qu'un thermostat est déconnecté, au lieu
+  d'afficher des valeurs figées ; découverte et états republiés au redémarrage de HA et à la
+  reconnexion MQTT.
+- Commandes envoyées à un thermostat déconnecté rejouées à sa reconnexion (10 min max par défaut).
+- Identifiants MQTT fournis par HA si aucun utilisateur n'est configuré.
+- Redémarrage automatique du pont après une erreur fatale ; option de niveau de journalisation.
+- Images préconstruites (GHCR) : plus de compilation sur la machine HA.
 - Capteur « Sensor cloud connected » filtré : certains thermostats l'envoient ON, OFF, OFF toutes
   les ~7 s. ON est publié tout de suite, OFF seulement après 30 s sans ON.
 - Le code Java corrigé est embarqué dans [`devismart-mqtt/bridge/`](devismart-mqtt/bridge/) : le
@@ -39,8 +46,9 @@ le conteneur s'appelle `app_72ae8254_devismart-mqtt` et sa configuration est dan
 `/mnt/data/supervisor/app_configs/72ae8254_devismart-mqtt/` sur l'hôte (les noms utilisés dans la
 documentation ; les versions de HA antérieures aux « apps » utilisaient le préfixe `addon_`).
 
-Installer ensuite **Devismart MQTT (patched)**. L'add-on est compilé sur la machine HA :
-compter 10 à 20 minutes. Architectures : `aarch64`, `amd64`.
+Installer ensuite **Devismart MQTT (patched)**. L'image est préconstruite par GitHub Actions et
+téléchargée depuis GHCR (`ghcr.io/julienma/{arch}-addon-devismart-mqtt`). Architectures :
+`aarch64`, `amd64`.
 
 ⚠️ Si l'add-on Devismart MQTT d'origine est installé, l'arrêter (et désactiver son démarrage
 automatique) : les deux publient sur les mêmes topics MQTT.
@@ -72,3 +80,25 @@ Liste intégrée, au 2026-11-29, dans
 Si le journal signale de nouveaux serveurs, les ajouter à `KNOWN_SERVERS` dans `DanfossGrid.java`
 (pour qu'ils restent disponibles si le DNS tombe), incrémenter `version` dans
 [`devismart-mqtt/config.yaml`](devismart-mqtt/config.yaml) et pousser.
+
+## Publier une version
+
+1. Incrémenter `version` dans [`devismart-mqtt/config.yaml`](devismart-mqtt/config.yaml) et
+   compléter le [CHANGELOG](devismart-mqtt/CHANGELOG.md).
+2. Pousser sur `main` (ou fusionner la PR) : le workflow **Images** lance les tests, puis
+   construit et publie l'image de chaque architecture sur GHCR (seul `main` publie).
+   Première publication uniquement : GHCR crée les paquets en privé, les passer en public
+   (GitHub > Packages > `{arch}-addon-devismart-mqtt` > Package settings > Change visibility),
+   sinon HA ne peut pas les télécharger.
+3. Attendre la fin du workflow **Images** (quelques minutes) avant de mettre à jour l'add-on dans
+   HA : HA voit la nouvelle version dès le push, mais ne peut pas télécharger une image pas encore
+   publiée.
+
+Une image publiée n'est jamais remplacée : toute modification passe par une nouvelle version.
+
+Pour compiler et lancer les tests en local (Java 21 et Maven via [mise](https://mise.jdx.dev)) :
+
+```bash
+cd devismart-mqtt/bridge
+mise exec java@temurin-21 maven@3 -- mvn verify
+```
