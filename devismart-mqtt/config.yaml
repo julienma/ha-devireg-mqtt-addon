@@ -20,8 +20,10 @@ options:
   port: 1883
   user: ""
   password: ""
+  log_level: info
 schema:
   host: str
   port: port
   user: str
   password: password
+  log_level: list(trace|debug|info|notice|warning|error|fatal)?

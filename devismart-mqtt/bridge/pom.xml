@@ -167,6 +167,14 @@
       <version>1.10.0</version>
     </dependency>
 
+    <!-- In-process MQTT broker for MQTTServiceTest -->
+    <dependency>
+      <groupId>io.moquette</groupId>
+      <artifactId>moquette-broker</artifactId>
+      <version>0.17</version>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -216,6 +224,10 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.2</version>
+        <configuration>
+          <!-- Fail instead of hanging the build if a test blocks -->
+          <forkedProcessTimeoutInSeconds>300</forkedProcessTimeoutInSeconds>
+        </configuration>
       </plugin>
 
       <!-- Compile all external dependencies into output JAR -->

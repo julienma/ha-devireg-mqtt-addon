@@ -1,4 +1,13 @@
 configuration:
-  message:
-    name: Message
-    description: The message that will be printed to the log when starting this example add-on.
+  host:
+    name: MQTT host
+    description: MQTT broker hostname, core-mosquitto for the Mosquitto add-on.
+  port:
+    name: MQTT port
+  user:
+    name: MQTT user
+  password:
+    name: MQTT password
+  log_level:
+    name: Log level
+    description: debug logs every message published to MQTT.

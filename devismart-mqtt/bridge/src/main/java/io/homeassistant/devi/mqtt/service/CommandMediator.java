@@ -1,6 +1,6 @@
 package io.homeassistant.devi.mqtt.service;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import io.homeassistant.binding.danfoss.internal.DeviRegHandler;
 import org.eclipse.paho.client.mqttv3.MqttCallback;
@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 public class CommandMediator implements Mediator {
     private static final Logger logger = LoggerFactory.getLogger(CommandMediator.class);
 
-    private Map<String, DeviRegHandler> deviRegHandlers = new HashMap<>();
+    private Map<String, DeviRegHandler> deviRegHandlers = new ConcurrentHashMap<>();
 
     public void addDeviRegHandler(String handlerId, DeviRegHandler deviRegHandler) {
         deviRegHandlers.put(handlerId, deviRegHandler);
@@ -36,6 +36,10 @@ public class CommandMediator implements Mediator {
                 return;
             }
             handler.handleCommand(inputCommand.sensorName, inputCommand.payload);
+        } else {
+            // Unknown serial number, or a thermostat not started yet (they start 5 s apart)
+            logger.warn("Command {}={} dropped: no thermostat {}", inputCommand.sensorName, inputCommand.payload,
+                    inputCommand.deviceId);
         }
     }
 }

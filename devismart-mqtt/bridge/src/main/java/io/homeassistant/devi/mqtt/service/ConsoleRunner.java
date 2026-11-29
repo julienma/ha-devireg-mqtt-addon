@@ -2,8 +2,10 @@ package io.homeassistant.devi.mqtt.service;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.MalformedJsonException;
 import io.homeassistant.binding.danfoss.internal.DanfossBindingConfig;
@@ -47,8 +49,16 @@ public class ConsoleRunner {
 
     private static CommandMediator commandMediator;
 
-    public static void main(String[] args) throws Exception {
-        Run(args);
+    public static void main(String[] args) {
+        Thread.setDefaultUncaughtExceptionHandler(
+                (thread, e) -> logger.error("Uncaught exception in thread {}", thread.getName(), e));
+        try {
+            Run(args);
+        } catch (Throwable e) {
+            // Exit so that entrypoint.sh restarts the bridge, instead of idling with the MQTT threads alive
+            logger.error("Fatal error, exiting", e);
+            System.exit(1);
+        }
     }
 
     private static MQTTService mqttService;
@@ -93,11 +103,10 @@ public class ConsoleRunner {
         String mqttUser = mqttConfig.get("user").getAsString();
         String mqttPassword = mqttConfig.get("password").getAsString();
 
-        mqttService = new MQTTService(mqttHost, mqttPort, mqttUser, mqttPassword);
-        mqttService.start();
-
         commandMediator = new CommandMediator();
+        mqttService = new MQTTService(mqttHost, mqttPort, mqttUser, mqttPassword);
         mqttService.registerMediator(commandMediator);
+        mqttService.start();
 
         // Read Devi configuration
         JsonObject deviConfig = gson.fromJson(new JsonReader(new FileReader(deviConfigFile)), JsonObject.class);
@@ -107,16 +116,21 @@ public class ConsoleRunner {
         int deviceNumber = 0;
 
         for (JsonElement room : deviConfig.getAsJsonArray("rooms")) {
-            String devicePeerID = room.getAsJsonObject().get("devicePeerID").getAsString();
-            String deviceSN = room.getAsJsonObject().get("serialNumber").getAsString();
+            // A broken room entry must not take the other thermostats down
+            try {
+                String devicePeerID = room.getAsJsonObject().get("devicePeerID").getAsString();
+                String deviceSN = room.getAsJsonObject().get("serialNumber").getAsString();
 
-            Map<String, String> valuesMap = new HashMap<>();
-            valuesMap.put("deviceSN", deviceSN);
-            valuesMap.put("deviceNumber", String.valueOf(deviceNumber++));
+                Map<String, String> valuesMap = new HashMap<>();
+                valuesMap.put("deviceSN", deviceSN);
+                valuesMap.put("deviceNumber", String.valueOf(deviceNumber++));
 
-            readAndProcessTemplates(autoDiscoveryTemplatesPath, valuesMap);
+                readAndProcessTemplates(autoDiscoveryTemplatesPath, valuesMap);
 
-            HandleThermostat(devicePeerID, userName, privateKey, deviceSN);
+                HandleThermostat(devicePeerID, userName, privateKey, deviceSN);
+            } catch (RuntimeException e) {
+                logger.error("Skipping room {} of {}: {}", room, deviConfigPath, e.toString());
+            }
         }
     }
 
@@ -187,15 +201,50 @@ public class ConsoleRunner {
                     Template template = gson.fromJson(content, Template.class);
 
                     String topic = StringSubstitutor.replace(template.topic, valuesMap);
-                    String payload = StringSubstitutor.replace(gson.toJson(template.template), valuesMap);
+                    JsonObject config = JsonParser
+                            .parseString(StringSubstitutor.replace(gson.toJson(template.template), valuesMap))
+                            .getAsJsonObject();
+                    addAvailability(config, valuesMap.get("deviceSN"));
+                    String payload = gson.toJson(config);
 
                     mqttService.SendDiscoveryMessage(topic, payload);
 
-                } catch (IOException  e) {
-                    e.printStackTrace();
+                } catch (IOException | RuntimeException e) {
+                    // A malformed (custom) template only loses its entity, not the whole bridge
+                    logger.error("Skipping auto-discovery template {}: {}", filePath, e.toString());
                 }
             });
         }
+    }
+
+    /**
+     * Makes the entity unavailable while the bridge is offline and, except for the connection
+     * sensors themselves, while the thermostat is disconnected. Templates defining their own
+     * availability are left alone.
+     */
+    static void addAvailability(JsonObject config, String deviceSN) {
+        if (config.has("availability") || config.has("availability_topic")) {
+            return;
+        }
+
+        JsonArray availability = new JsonArray();
+
+        JsonObject bridge = new JsonObject();
+        bridge.addProperty("topic", MQTTService.STATUS_TOPIC);
+        availability.add(bridge);
+
+        String stateTopic = config.has("state_topic") ? config.get("state_topic").getAsString() : "";
+        if (!stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED)
+                && !stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED_STATUS)) {
+            JsonObject thermostat = new JsonObject();
+            thermostat.addProperty("topic", MQTTService.stateTopic(deviceSN, CHANNEL_DEVICE_CONNECTED));
+            thermostat.addProperty("payload_available", "ON");
+            thermostat.addProperty("payload_not_available", "OFF");
+            availability.add(thermostat);
+            config.addProperty("availability_mode", "all");
+        }
+
+        config.add("availability", availability);
     }
 
     private static void HandleThermostat(String devicePeerID, String userName, String privateKey, String deviceSN) {

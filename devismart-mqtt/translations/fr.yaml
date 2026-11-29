@@ -1,0 +1,13 @@
+configuration:
+  host:
+    name: Hôte MQTT
+    description: Nom du broker MQTT, core-mosquitto pour l'add-on Mosquitto.
+  port:
+    name: Port MQTT
+  user:
+    name: Utilisateur MQTT
+  password:
+    name: Mot de passe MQTT
+  log_level:
+    name: Niveau de journalisation
+    description: debug affiche chaque message publié sur MQTT.
