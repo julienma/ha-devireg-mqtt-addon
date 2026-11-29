@@ -1,4 +1,17 @@
 <!-- https://developers.home-assistant.io/docs/add-ons/presentation#keeping-a-changelog -->
+## 0.5.4-patched
+- MQTT: a publish error or concurrent reconnect while the client was already connected sent the
+  bridge into an endless "Client is connected (32100)" retry loop every 5 s, with a stack trace
+  growing at each attempt. Reconnection is now handled by Paho (automatic reconnect, 1 s to 2 min)
+- MQTT: the subscription to devi/command/# is renewed after every reconnection. The session is
+  clean, so commands from Home Assistant were silently ignored after the first broker disconnect
+- MQTT: up to 100 in-flight messages instead of 10, so concurrent publishes from the thermostats
+  no longer fail with "Too many publishes in progress"
+- MQTT: a command on a malformed topic is logged instead of dropping the broker connection
+- "Sensor cloud connected" no longer flaps: some thermostats send ON, OFF, OFF every ~7 s while
+  their data keeps flowing through the cloud. ON is reported at once, OFF only after 30 s without
+  any ON, and the state is only published (retained) when it changes
+
 ## 0.5.3-patched
 - The grid server list is now refreshed from DNS (mdg-danfoss.hosted.trifork.com, the hostname the
   thermostats resolve) on every connection to the grid, merged with the built-in list. Servers added

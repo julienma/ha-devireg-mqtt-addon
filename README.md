@@ -14,6 +14,10 @@ et [OpenSDG](https://github.com/Sonic-Amiga/opensdg-java).
 - Une connexion au cloud en échec est jetée au lieu d'être réutilisée dans un état cassé.
 - Reconnexion avec backoff exponentiel et gigue (10 s → 5 min) au lieu d'un retry fixe de 10 s.
 - Toute erreur pendant la connexion déclenche une reconnexion, sans doublons.
+- Connexion MQTT : reconnexion gérée par Paho, abonnement aux commandes renouvelé après chaque
+  reconnexion, plus de boucle infinie `Client is connected (32100)`.
+- Capteur « Sensor cloud connected » filtré : certains thermostats l'envoient ON, OFF, OFF toutes
+  les ~7 s. ON est publié tout de suite, OFF seulement après 30 s sans ON.
 - Le code Java corrigé est embarqué dans [`devismart-mqtt/bridge/`](devismart-mqtt/bridge/) : le
   build ne clone plus rien sur GitHub.
 

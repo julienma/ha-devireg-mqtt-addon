@@ -13,8 +13,6 @@ public class MQTTService {
     private MqttClient client;
     private String statePublishPrefix =  "devi/state/%s/";
 
-    private boolean reconnectScheduled = false;
-
     private MqttConnectOptions options;
 
     public MQTTService(String broker, String port, String username, String password) {
@@ -52,24 +50,17 @@ public class MQTTService {
             options.setCleanSession(true);
             options.setUserName(username);
             options.setPassword(password.toCharArray());
+            // Paho reconnects by itself after a connection loss (1 s to 2 min backoff);
+            // the subscription is renewed in connectComplete() since the session is clean
+            options.setAutomaticReconnect(true);
+            // Thermostat threads publish concurrently, the default limit of 10 in-flight
+            // QoS 1 messages makes publish() fail with "Too many publishes in progress"
+            options.setMaxInflight(100);
 
-            // Set a connection lost callback
             client.setCallback(new MqttCallbackWithCommand());
 
-            // Initial connection
+            // Initial connection (automatic reconnect only applies once connected)
             connect();
-
-            // Subscriber thread
-            Thread subscriberThread = new Thread(() -> {
-                try {
-                    client.subscribe(commandsTopic);
-                } catch (MqttException e) {
-                    e.printStackTrace();
-                }
-            });
-
-            // Start subscriber thread
-            subscriberThread.start();
 
         } catch (MqttException e) {
             e.printStackTrace();
@@ -79,8 +70,8 @@ public class MQTTService {
     public void SendSensorData(String sensorId, String sensorName, String sensorValue, boolean setRetain) {
 
         if (client.isConnected()) {
+            String topic = String.format(statePublishPrefix, sensorId) + sensorName;
             try {
-                String topic = String.format(statePublishPrefix, sensorId) + sensorName;
                 MqttMessage message = new MqttMessage(sensorValue.getBytes());
                 message.setQos(1);
 				if (setRetain)
@@ -90,11 +81,8 @@ public class MQTTService {
                 client.publish(topic, message);
                 System.out.println("Message published to topic " + topic + ": " + sensorValue);
             } catch (MqttException e) {
-                e.printStackTrace();
-                scheduleReconnect();
+                System.out.println("Failed to publish to topic " + topic + ": " + e);
             }
-        } else {
-            scheduleReconnect();
         }
     }
 
@@ -109,66 +97,61 @@ public class MQTTService {
                 // Publish message
                 client.publish(topic, message);
             } catch (MqttException e) {
-                e.printStackTrace();
-                scheduleReconnect();
+                System.out.println("Failed to publish to topic " + topic + ": " + e);
             }
-        } else {
-            scheduleReconnect();
         }
     }
 
     private void connect() {
-        try {
-            client.connect(options);
-            System.out.println("Connected to broker");
-            reconnectScheduled = false; // Reset reconnect flag on successful connection
-        } catch (MqttException e) {
-            e.printStackTrace();
-            // Retry connection after a delay
+        while (!client.isConnected()) {
             try {
-                Thread.sleep(5000);
-                connect();
-            } catch (InterruptedException ie) {
-                ie.printStackTrace();
+                client.connect(options);
+            } catch (MqttException e) {
+                System.out.println("Connection to broker " + broker + " failed: " + e + ", retrying in 5 s");
+                try {
+                    Thread.sleep(5000);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
         }
     }
 
-    private void scheduleReconnect() {
-        if (!reconnectScheduled) {
-            reconnectScheduled = true;
-            new Thread(() -> {
-                try {
-                    // Wait before trying to reconnect
-                    Thread.sleep(5000);
-                    connect();
-
-                    // It looks like callback is lost during disconnect, attach new
-                    client.setCallback(new MqttCallbackWithCommand());
-
-                } catch (InterruptedException ie) {
-                    ie.printStackTrace();
-                }
-            }).start();
-        }
+    private void subscribe() {
+        // Not on the callback thread: a blocking call there would hold up message delivery
+        new Thread(() -> {
+            try {
+                client.subscribe(commandsTopic);
+                System.out.println("Subscribed to " + commandsTopic);
+            } catch (MqttException e) {
+                System.out.println("Failed to subscribe to " + commandsTopic + ": " + e);
+            }
+        }).start();
     }
 
-    public class MqttCallbackWithCommand implements MqttCallback {
+    public class MqttCallbackWithCommand implements MqttCallbackExtended {
+        @Override
+        public void connectComplete(boolean reconnect, String serverURI) {
+            System.out.println(reconnect ? "Reconnected to broker" : "Connected to broker");
+            subscribe();
+        }
+
         @Override
         public void connectionLost(Throwable cause) {
-            System.out.println("Connection lost. Reconnecting...");
-            scheduleReconnect();
+            System.out.println("Connection to broker lost (" + cause + "), reconnecting...");
         }
 
         @Override
         public void messageArrived(String topic, MqttMessage message) {
             String payload = new String(message.getPayload());
 
-            InputCommand inputCmd = getInputCommand(topic, payload);
-
-            System.out.println(inputCmd.toString());
-
             try {
+                // An exception thrown from messageArrived would make Paho drop the connection
+                InputCommand inputCmd = getInputCommand(topic, payload);
+
+                System.out.println(inputCmd.toString());
+
                 if(inputCommandMediator != null)
                     inputCommandMediator.notify(this, inputCmd);
             } catch (Exception e) {

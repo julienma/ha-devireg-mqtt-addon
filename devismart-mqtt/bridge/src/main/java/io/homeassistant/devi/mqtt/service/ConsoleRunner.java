@@ -219,7 +219,9 @@ public class ConsoleRunner {
         MockThingCallback reportingCallback = new MockThingCallback((key, value) -> {
 			// Fix HomeAssistant restart bug
 			// Retain basic climate channels
-			boolean setRetain = key.equals(CHANNEL_DEVICE_CONNECTED) || key.equals(CHANNEL_TARGET_TEMP) || key.equals(CHANNEL_CONTROL_MODE) || key.equals(CHANNEL_HEATING_STATE);
+			boolean setRetain = key.equals(CHANNEL_DEVICE_CONNECTED) || key.equals(CHANNEL_TARGET_TEMP) || key.equals(CHANNEL_CONTROL_MODE) || key.equals(CHANNEL_HEATING_STATE)
+					// Only published on change (see DeviRegHandler.reportCloudConnected)
+					|| key.equals(CHANNEL_MDG_CONNECTED_TO_CLOUD);
             mqttService.SendSensorData(deviceSN, key, value, setRetain);
         });
 
