@@ -74,15 +74,12 @@ public class MqttBridge {
     private boolean migrated = false;
     private volatile boolean stopping = false;
 
-    private final ExecutorService connection = Executors.newSingleThreadExecutor(r -> daemon(r, "mqtt-connection"));
+    // Not a daemon: keeps the JVM alive while the broker is unreachable, even without thermostats
+    // (an exit with status 0 would be restarted by s6 at once, in a loop)
+    private final ExecutorService connection = Executors
+            .newSingleThreadExecutor(r -> new Thread(r, "mqtt-connection"));
     private final Thread publisher = new Thread(this::publishLoop, "mqtt-outbox");
     private final Thread shutdownHook = new Thread(this::stop, "mqtt-shutdown");
-
-    private static Thread daemon(Runnable r, String name) {
-        Thread thread = new Thread(r, name);
-        thread.setDaemon(true);
-        return thread;
-    }
 
     /**
      * @param commands receives the commands from Home Assistant, on Paho's thread: must not block

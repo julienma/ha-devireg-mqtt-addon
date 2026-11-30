@@ -145,6 +145,9 @@ public class SDGPeerConnector implements Thermostat.Link {
             synchronized (this) {
                 reconnectDelayMs = RECONNECT_DELAY_MIN_MS;
             }
+            // Otherwise the watchdog measures inactivity from before the connection (0 at first)
+            // and drops it at its next tick if no packet has arrived yet
+            lastPacket = System.currentTimeMillis();
             connection.asyncReceive();
             setOnlineStatus();
         });

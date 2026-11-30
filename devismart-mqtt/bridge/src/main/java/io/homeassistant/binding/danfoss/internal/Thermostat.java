@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -88,6 +89,7 @@ public class Thermostat implements ISDGPeerHandler {
 
     // All the fields below are only used on the actor thread
     private byte currentMode = -1;
+    private String currentModeName = ""; // As published in select_control_mode
     private String currentSetpointCh = "";
     private double currentTargetTemp = 0;
     private byte currentRegulationType = 1; // floor
@@ -162,12 +164,22 @@ public class Thermostat implements ISDGPeerHandler {
 
     @Override
     public void reportStatus(PeerStatus status, PeerStatus.Detail detail, String description) {
-        actor.execute(() -> statusChanged(status, detail, description));
+        onActor(() -> statusChanged(status, detail, description));
     }
 
     @Override
     public void handlePacket(Dominion.Packet pkt) {
-        actor.execute(() -> packet(pkt));
+        onActor(() -> packet(pkt));
+    }
+
+    // After stop() the connection is closed asynchronously: late packets and statuses are dropped
+    // instead of throwing on opensdg's threads
+    private void onActor(Runnable task) {
+        try {
+            actor.execute(task);
+        } catch (RejectedExecutionException e) {
+            logger.trace("Thermostat {} stopped, event dropped", name);
+        }
     }
 
     @Override
@@ -225,8 +237,12 @@ public class Thermostat implements ISDGPeerHandler {
         }
 
         boolean replayEnabled = replayMaxAgeNanos > 0;
-        if (synced || (!replayEnabled && link.isConnected())) {
+        // Connected checked even when synced: the link can drop before its status reaches the actor
+        if (link.isConnected() && (synced || !replayEnabled)) {
             desired.remove(setting(sensorName, payload)); // Superseded
+            if (CHANNEL_SET_TARGET_TEMP.equals(sensorName)) {
+                desired.remove(CHANNEL_SET_TARGET_TEMP); // A target still waiting for its mode
+            }
             apply(sensorName, payload);
             return;
         }
@@ -309,13 +325,15 @@ public class Thermostat implements ISDGPeerHandler {
         if (mode != null) {
             commands.add(mode);
         }
+        // Already in the requested mode: the thermostat has no new mode to report
+        boolean modeKnown = mode == null || mode.payload().equals(currentModeName);
         Iterator<Map.Entry<String, Desired>> it = desired.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<String, Desired> entry = it.next();
             if (!CHANNEL_SET_TARGET_TEMP.equals(entry.getKey())) {
                 commands.add(entry.getValue());
                 it.remove();
-            } else if (mode == null) {
+            } else if (modeKnown) {
                 commands.add(entry.getValue()); // Resolved with the mode reported now
                 it.remove();
             } // Else kept until the thermostat reports the new mode (modeReported)
@@ -664,6 +682,7 @@ public class Thermostat implements ISDGPeerHandler {
 
         logger.trace("Received {} = {}", CHANNEL_CONTROL_STATE, state);
 
+        currentModeName = mode;
         report(CHANNEL_CONTROL_MODE, mode);
         report(CHANNEL_CONTROL_STATE, state);
 

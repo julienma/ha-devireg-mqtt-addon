@@ -230,6 +230,37 @@ class ThermostatTest {
     }
 
     @Test
+    void aTargetTemperatureForTheCurrentScheduleGoesOutAtOnce() throws Exception {
+        online();
+        controlInfo(ControlState.Away);
+        offline();
+
+        command("select_control_mode", "SCHEDULE"); // Already the mode: no new state will come
+        command("set_temperature_target", "18");
+        online();
+        controlInfo(ControlState.Away);
+
+        assertEquals(18.0, sent(SCHEDULER_SETPOINT_ECONOMY).getDecimal());
+    }
+
+    @Test
+    void aCommandRacingADisconnectionIsPostponed() throws Exception {
+        online();
+        controlInfo(ControlState.AtHome);
+        link.connected = false; // Dropped, the status not reported yet
+        link.sent.clear();
+
+        command("setpoint_comfort", "20");
+        assertTrue(link.sent.isEmpty());
+
+        offline();
+        online();
+        controlInfo(ControlState.AtHome);
+
+        assertEquals(20.0, sent(SCHEDULER_SETPOINT_COMFORT).getDecimal());
+    }
+
+    @Test
     void commandsOlderThanTheReplayWindowAreDropped() throws Exception {
         command("setpoint_comfort", "20");
         now.addAndGet(TimeUnit.MINUTES.toNanos(REPLAY_MINUTES) + 1);

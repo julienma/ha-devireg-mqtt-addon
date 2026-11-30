@@ -2,12 +2,13 @@
 # shellcheck shell=bash
 # ==============================================================================
 # The bridge exited: s6 restarts it, after 30 s if it failed (see run)
-# $1: exit status, 256 if killed by a signal; 143 is the JVM stopping on SIGTERM
+# $1: exit status, 256 if killed by a signal ($2: the signal); 143 is the JVM stopping on SIGTERM
 # ==============================================================================
 
-if [[ "${1}" -ne 0 ]] && [[ "${1}" -ne 143 ]] && [[ "${1}" -ne 256 ]]; then
-    bashio::log.warning "Bridge exited with status ${1}"
-    touch /tmp/devismart-failed
-else
+if [[ "${1}" -eq 0 ]] || [[ "${1}" -eq 143 ]] || { [[ "${1}" -eq 256 ]] && [[ "${2:-}" -eq 15 ]]; }; then
     rm -f /tmp/devismart-failed
+else
+    # Including a crash or the OOM killer (256 with another signal): restart after a delay
+    bashio::log.warning "Bridge exited with status ${1}${2:+, signal ${2}}"
+    touch /tmp/devismart-failed
 fi

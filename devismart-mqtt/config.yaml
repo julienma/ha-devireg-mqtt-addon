@@ -9,6 +9,8 @@ image: "ghcr.io/julienma/{arch}-addon-devismart-mqtt"
 arch:
   - aarch64
   - amd64
+# s6-overlay v3 (rootfs/etc/s6-overlay) must run as PID 1: no Docker init
+init: false
 startup: application
 services:
   - mqtt:need

@@ -61,6 +61,10 @@ public class DeviceDiscovery {
         logger.info("Loaded {} auto-discovery templates from {}", templates.size(), folder);
     }
 
+    public boolean isEmpty() {
+        return templates.isEmpty();
+    }
+
     public static String deviceTopic(String deviceSN) {
         return "homeassistant/device/devireg_" + deviceSN + "/config";
     }

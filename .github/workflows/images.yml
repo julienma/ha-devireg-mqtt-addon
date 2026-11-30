@@ -122,7 +122,10 @@ jobs:
           echo '{"privateKey": "0000000000000000000000000000000000000000000000000000000000000001", "userName": "smoke", "rooms": [{"name": "Smoke", "devicePeerID": "invalid", "serialNumber": "123"}]}' > smoke/config/devi_config.json
           docker network create smoke
           docker run -d --name broker --network smoke eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf
-          docker run -d --name addon --network smoke -v "$PWD/smoke/data:/data" -v "$PWD/smoke/config:/config" "$IMAGE"
+          # Like the Supervisor: a Docker init unless config.yaml disables it (s6 needs PID 1)
+          init=--init
+          if grep -q '^init: false' devismart-mqtt/config.yaml; then init=; fi
+          docker run -d $init --name addon --network smoke -v "$PWD/smoke/data:/data" -v "$PWD/smoke/config:/config" "$IMAGE"
           expect() {
             for i in $(seq 30); do
               value=$(docker exec broker mosquitto_sub -t "$1" -C 1 -W 2 2>/dev/null || true)
@@ -146,21 +149,7 @@ jobs:
           grep -q "Message published to topic" addon.log
           ! grep -q "Invalid --command-replay-minutes" addon.log
 
+      # The image just tested, not a rebuild
       - name: Push
-        uses: docker/build-push-action@v7
         if: env.PUBLISH == 'true' && steps.published.outputs.skip != 'true'
-        with:
-          context: devismart-mqtt
-          push: true
-          build-args: |
-            BUILD_FROM=${{ steps.meta.outputs.base }}
-            BUILD_ARCH=${{ matrix.arch }}
-            BUILD_VERSION=${{ steps.meta.outputs.version }}
-          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
-          labels: |
-            io.hass.type=addon
-            io.hass.name=Devismart MQTT (patched)
-            io.hass.version=${{ steps.meta.outputs.version }}
-            io.hass.arch=${{ matrix.arch }}
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
+        run: docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}"

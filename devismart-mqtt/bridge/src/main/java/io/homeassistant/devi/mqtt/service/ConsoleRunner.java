@@ -68,14 +68,30 @@ public class ConsoleRunner {
                     }
                 }, () -> System.exit(EXIT_CREDENTIALS_REFUSED));
 
-        DeviceDiscovery discovery = new DeviceDiscovery(templates, version);
+        // Without templates, no discovery at all: a device without components would delete the
+        // entities of each thermostat. The thermostats still run, and the discovery retained on the
+        // broker stays
+        DeviceDiscovery discovery = null;
+        try {
+            discovery = new DeviceDiscovery(templates, version);
+            if (discovery.isEmpty()) {
+                logger.error("No auto-discovery template in {}, the discovery is not published", templates);
+                discovery = null;
+            }
+        } catch (IOException e) {
+            logger.error("Failed to read the auto-discovery templates in {}, the discovery is not published: {}",
+                    templates, e.toString());
+        }
         int deviceNumber = 0;
         for (JsonElement room : deviConfig.getAsJsonArray("rooms")) {
             // A broken room entry must not take the other thermostats down
             try {
                 String peerId = room.getAsJsonObject().get("devicePeerID").getAsString();
                 String deviceSN = room.getAsJsonObject().get("serialNumber").getAsString();
-                mqtt.addDevice(discovery.device(deviceSN, deviceNumber++));
+                if (discovery != null) {
+                    mqtt.addDevice(discovery.device(deviceSN, deviceNumber));
+                }
+                deviceNumber++;
                 thermostats.put(deviceSN, new Thermostat(deviceSN, peerId, replayMinutes,
                         (channel, value) -> mqtt.publishState(deviceSN, channel, value)));
             } catch (RuntimeException e) {
