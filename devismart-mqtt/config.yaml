@@ -4,6 +4,8 @@ version: "0.6.0-patched"
 slug: devismart-mqtt
 description: Devismart MQTT Addon - full Danfoss grid server list, resilient reconnection
 url: "https://github.com/julienma/ha-devireg-mqtt-addon"
+# Device-based MQTT discovery, and default_entity_id in the templates
+homeassistant: "2025.10.0"
 # Prebuilt by .github/workflows/images.yml; without this line the Supervisor builds the Dockerfile
 image: "ghcr.io/julienma/{arch}-addon-devismart-mqtt"
 arch:

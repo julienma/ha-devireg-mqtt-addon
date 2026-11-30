@@ -19,6 +19,31 @@
 - The bridge core no longer emulates openHAB: 11 dependencies fewer, a jar half the size
 - A malformed thermostat peer ID only affects that thermostat
 - The image is tested against a real broker before being published
+- Robustness, after an adversarial review:
+  - Commands sent right after a reconnection are no longer held for up to 60 s; the mode is
+    requested from the thermostat on each connection
+  - A target temperature postponed while disconnected goes to the setpoint of the mode reported on
+    reconnection (the schedule may have moved on meanwhile); postponed commands keep their order
+  - A template Home Assistant would reject (no unique_id, unknown platform...) only loses its entity
+    instead of the whole device; default_entity_id gets its domain (new installs were getting
+    "unnamed_device" entity ids, also in 0.5.5)
+  - The migration is all or nothing (retried until it succeeds; the discovery is only published
+    then) and no longer relies on a fixed 2 s window
+  - Thermostats removed from devi_config.json are removed from Home Assistant (only when the whole
+    configuration could be read)
+  - An unexpected error in the MQTT threads restarts the add-on instead of leaving it frozen; failed
+    publishes are retried; the discovery is published again when Home Assistant restarts
+  - Thermostats start 2 s apart; switches accept 1/0/true/false again
+  - Requires Home Assistant 2025.10 or later
+- Pairing tool:
+  - The identity is saved as soon as the house configuration is received; the serial numbers are
+    collected within 3 minutes; thermostats that do not answer can be added later with
+    "/config.sh --verify" (no new OTP), which also checks the configuration
+  - A short or empty OTP, a dropped grid connection, an unanswered pairing or a closed input no
+    longer hang or crash it; at most 10 attempts
+  - devi_config.json is written atomically, readable by root only, the previous one kept as .bak;
+    the private key is no longer printed
+  - Exit status 0 when complete, 3 when some thermostats did not answer, 1 on failure
 
 ## 0.5.5-patched
 - Prebuilt images (ghcr.io/julienma/{arch}-addon-devismart-mqtt): installs and updates download the

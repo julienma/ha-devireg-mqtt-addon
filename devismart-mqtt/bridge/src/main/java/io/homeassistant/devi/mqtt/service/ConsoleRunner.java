@@ -10,6 +10,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -24,11 +25,18 @@ public class ConsoleRunner {
     static final int EXIT_FATAL = 1;
     static final int EXIT_CREDENTIALS_REFUSED = 2;
 
+    private static final long THERMOSTAT_START_INTERVAL_MS = 2_000;
+
     private static final Logger logger = LoggerFactory.getLogger(ConsoleRunner.class);
 
     public static void main(String[] args) {
-        Thread.setDefaultUncaughtExceptionHandler(
-                (thread, e) -> logger.error("Uncaught exception in thread {}", thread.getName(), e));
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
+            logger.error("Uncaught exception in thread {}", thread.getName(), e);
+            // One of ours died: the bridge would keep running without it
+            if (thread.getName().startsWith("mqtt-") || thread.getName().startsWith("thermostat-")) {
+                System.exit(EXIT_FATAL);
+            }
+        });
         try {
             run(args);
         } catch (Throwable e) {
@@ -66,7 +74,7 @@ public class ConsoleRunner {
                         logger.warn("Command {}={} dropped: no thermostat {}", command.sensorName, command.payload,
                                 command.deviceId);
                     }
-                }, () -> System.exit(EXIT_CREDENTIALS_REFUSED));
+                }, () -> System.exit(EXIT_CREDENTIALS_REFUSED), () -> System.exit(EXIT_FATAL));
 
         // Without templates, no discovery at all: a device without components would delete the
         // entities of each thermostat. The thermostats still run, and the discovery retained on the
@@ -82,8 +90,15 @@ public class ConsoleRunner {
             logger.error("Failed to read the auto-discovery templates in {}, the discovery is not published: {}",
                     templates, e.toString());
         }
+        JsonArray rooms = deviConfig.has("rooms") && deviConfig.get("rooms").isJsonArray()
+                ? deviConfig.getAsJsonArray("rooms")
+                : new JsonArray();
+        if (rooms.isEmpty()) {
+            logger.error("No thermostat (rooms) in the Devi configuration: pair them first");
+        }
+        boolean allRoomsLoaded = !rooms.isEmpty();
         int deviceNumber = 0;
-        for (JsonElement room : deviConfig.getAsJsonArray("rooms")) {
+        for (JsonElement room : rooms) {
             // A broken room entry must not take the other thermostats down
             try {
                 String peerId = room.getAsJsonObject().get("devicePeerID").getAsString();
@@ -96,18 +111,39 @@ public class ConsoleRunner {
                         (channel, value) -> mqtt.publishState(deviceSN, channel, value)));
             } catch (RuntimeException e) {
                 logger.error("Skipping room {}: {}", room, e.toString());
+                allRoomsLoaded = false;
             }
+        }
+        // Thermostats removed from the configuration are removed from Home Assistant, but only when
+        // the whole configuration was read: never because an entry could not be parsed
+        if (allRoomsLoaded && discovery != null) {
+            DeviceDiscovery templatesForOrphans = discovery;
+            mqtt.removeOtherThermostats(thermostats.keySet(), deviceSN -> templatesForOrphans.device(deviceSN, 0));
         }
 
         // All thermostats are registered before commands can arrive
         mqtt.start();
-        thermostats.forEach((deviceSN, thermostat) -> {
-            try {
-                thermostat.start();
-            } catch (RuntimeException e) {
-                logger.error("Failed to start thermostat {}: {}", deviceSN, e.toString());
+        boolean first = true;
+        for (Map.Entry<String, Thermostat> entry : thermostats.entrySet()) {
+            // Staggered: not every thermostat connecting through the grid at the same moment
+            if (!first) {
+                sleep(THERMOSTAT_START_INTERVAL_MS);
             }
-        });
+            first = false;
+            try {
+                entry.getValue().start();
+            } catch (RuntimeException e) {
+                logger.error("Failed to start thermostat {}: {}", entry.getKey(), e.toString());
+            }
+        }
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static JsonObject readJson(Path path) throws IOException {

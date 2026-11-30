@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -40,6 +41,10 @@ public class DeviceDiscovery {
     // Entities removed since the single-entity templates (their retained config is deleted)
     private static final String[] REMOVED_ENTITY_TOPICS = {
             "homeassistant/binary_sensor/%s_binary_sensor_cloud_connected/config" };
+
+    // Home Assistant rejects the whole device if one component has an unknown platform
+    private static final Set<String> PLATFORMS = Set.of("binary_sensor", "button", "climate", "number", "select",
+            "sensor", "switch", "text");
 
     private static final Logger logger = LoggerFactory.getLogger(DeviceDiscovery.class);
     private static final Gson gson = new Gson();
@@ -76,6 +81,11 @@ public class DeviceDiscovery {
         // Sorted for a stable payload
         Map<String, JsonObject> sorted = new TreeMap<>();
 
+        List<String> removedTopics = new ArrayList<>();
+        for (String removed : REMOVED_ENTITY_TOPICS) {
+            removedTopics.add(String.format(removed, deviceSN));
+        }
+
         for (String template : templates) {
             try {
                 String text = template.replace("${deviceSN}", deviceSN).replace("${deviceNumber}",
@@ -86,20 +96,46 @@ public class DeviceDiscovery {
 
                 // homeassistant/<platform>/<id>/config
                 String[] parts = topic.split("/");
-                if (parts.length != 4 || !parts[0].equals("homeassistant") || !parts[3].equals("config")) {
+                if (parts.length != 4 || !parts[0].equals("homeassistant") || !parts[3].equals("config")
+                        || parts[2].isEmpty() || parts[2].contains("+") || parts[2].contains("#")) {
                     throw new IllegalArgumentException("unexpected topic " + topic);
+                }
+                if (removedTopics.contains(topic)) {
+                    continue; // Removed entity, still in an old custom template
+                }
+                if (!PLATFORMS.contains(parts[1])) {
+                    throw new IllegalArgumentException("unsupported platform " + parts[1]);
+                }
+                JsonElement uniqueId = config.get("unique_id");
+                if (uniqueId == null || !uniqueId.isJsonPrimitive() || uniqueId.getAsString().isEmpty()) {
+                    // Required by Home Assistant in a device discovery
+                    throw new IllegalArgumentException("no unique_id");
+                }
+                if (sorted.containsKey(parts[2])) {
+                    throw new IllegalArgumentException("duplicate id " + parts[2]);
                 }
 
                 JsonElement entityDevice = config.remove("device");
+                if (entityDevice != null && !entityDevice.isJsonObject()) {
+                    throw new IllegalArgumentException("device is not an object");
+                }
                 if (device == null && entityDevice != null) {
                     device = entityDevice.getAsJsonObject();
+                }
+                // Home Assistant expects <domain>.<object id>; without the domain it falls back to
+                // "unnamed_device"
+                JsonElement defaultEntityId = config.get("default_entity_id");
+                if (defaultEntityId != null && defaultEntityId.isJsonPrimitive()
+                        && !defaultEntityId.getAsString().contains(".")) {
+                    config.addProperty("default_entity_id", parts[1] + "." + defaultEntityId.getAsString());
                 }
                 addAvailability(config, deviceSN);
                 config.addProperty("platform", parts[1]);
                 sorted.put(parts[2], config);
                 legacyTopics.add(topic);
             } catch (RuntimeException e) {
-                // A broken (custom) template only loses its entity
+                // An invalid (custom) template only loses its entity: Home Assistant would reject the
+                // whole device. Its single-entity config, if any, is left alone
                 logger.error("Skipping an invalid auto-discovery template: {}", e.toString());
             }
         }
@@ -115,10 +151,6 @@ public class DeviceDiscovery {
         payload.add("components", components);
         payload.addProperty("qos", 1);
 
-        List<String> removedTopics = new ArrayList<>();
-        for (String removed : REMOVED_ENTITY_TOPICS) {
-            removedTopics.add(String.format(removed, deviceSN));
-        }
         return new Device(deviceTopic(deviceSN), gson.toJson(payload), legacyTopics, removedTopics);
     }
 

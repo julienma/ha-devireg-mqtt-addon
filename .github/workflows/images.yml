@@ -143,6 +143,8 @@ jobs:
           expect homeassistant/device/devireg_123/config ""
           expect devi/state/123/binary_sensor_device_connected OFF
           expect devi/state/123/sensor_device_connected "OFFLINE;CONFIGURATION_ERROR;Peer ID is not set"
+          # The pairing tool runs in the image (Java modules, classes), offline
+          docker exec addon /config.sh --self-check
           # The options were read: debug logging on, valid replay window
           docker logs addon > addon.log 2>&1
           tail -20 addon.log

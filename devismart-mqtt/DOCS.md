@@ -47,8 +47,23 @@ Avant d'appairer, supprimer dans l'app les accès partagés obsolètes : chaque 
    ```bash
    docker exec -it app_72ae8254_devismart-mqtt /config.sh
    ```
-3. Dans l'app : Réglages → Partager la maison, et saisir le code **sans les tirets**. Le premier
-   code échoue souvent : en régénérer un et recommencer. L'étape peut être longue.
+3. Dans l'app : Réglages → Partager la maison, et saisir le code (avec ou sans les tirets). Le
+   premier code échoue souvent : en régénérer un et recommencer (10 essais au plus). L'étape peut
+   être longue.
+4. L'identité du pont est enregistrée dans `devi_config.json` dès que l'app a envoyé la
+   configuration de la maison. L'outil interroge ensuite chaque thermostat pour son numéro de série,
+   3 minutes au plus. Si certains ne répondent pas, le fichier est enregistré sans eux : une fois
+   qu'ils sont joignables dans l'app, les ajouter avec
+   ```bash
+   docker exec -it app_72ae8254_devismart-mqtt /config.sh --verify
+   ```
+   puis redémarrer l'add-on. Pas besoin de nouvel OTP.
+
+`--verify` peut être relancé à tout moment : il vérifie que la clé correspond bien à l'identité
+appairée et que chaque thermostat répond avec le numéro de série enregistré (le pont en cours
+d'exécution, qui utilise la même identité, peut se reconnecter une fois pendant ce temps).
+`devi_config.json` n'est lisible que par root ; la version précédente est conservée dans
+`devi_config.json.bak`.
 
 ## 4. Sauvegarder l'identité — immédiatement
 

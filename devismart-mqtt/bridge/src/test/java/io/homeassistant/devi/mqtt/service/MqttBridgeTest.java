@@ -58,7 +58,7 @@ class MqttBridgeTest {
 
     @BeforeAll
     static void quickMigration() {
-        MqttBridge.legacyDiscoveryWaitMs = 500;
+        MqttBridge.migrationStepMs = 100;
     }
 
     @BeforeEach
@@ -151,7 +151,7 @@ class MqttBridgeTest {
 
     private MqttBridge bridge(String user, String password, Runnable credentialsRefused) {
         MqttBridge bridge = new MqttBridge("127.0.0.1", String.valueOf(port), user, password, commands::add,
-                credentialsRefused);
+                credentialsRefused, () -> fail("fatal error"));
         bridges.add(bridge);
         return bridge;
     }
@@ -292,5 +292,50 @@ class MqttBridgeTest {
         bridge("someone", "wrong", refused::countDown).start();
 
         assertTrue(refused.await(TIMEOUT_S, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void removesThermostatsNoLongerConfigured() throws Exception {
+        DeviceDiscovery.Device gone = new DeviceDiscovery.Device("homeassistant/device/devireg_999/config", "{}",
+                List.of("homeassistant/sensor/999_temperature_room/config"), List.of());
+        publish(gone.topic(), "{\"components\":{}}", true);
+        publish(gone.legacyTopics().get(0), "{\"name\":\"old\"}", true);
+        publish("devi/state/999/binary_sensor_device_connected", "ON", true);
+        publish("devi/state/999/temperature_room", "20.5", true);
+        publish("devi/state/123/binary_sensor_device_connected", "ON", true);
+        Thread.sleep(300);
+        observe("#");
+        Thread.sleep(300);
+        received.clear();
+
+        MqttBridge bridge = bridge("", "", () -> fail("credentials refused"));
+        bridge.addDevice(DEVICE);
+        bridge.removeOtherThermostats(java.util.Set.of("123"), sn -> gone);
+        bridge.start();
+        bridge.awaitReady(TIMEOUT_S, TimeUnit.SECONDS);
+
+        List<String> cleared = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            String next;
+            do {
+                next = received.poll(TIMEOUT_S, TimeUnit.SECONDS);
+                assertNotNull(next, "cleared so far: " + cleared);
+            } while (!next.endsWith("="));
+            cleared.add(next);
+        }
+        assertTrue(cleared.containsAll(List.of(gone.topic() + "=", gone.legacyTopics().get(0) + "=",
+                "devi/state/999/binary_sensor_device_connected=", "devi/state/999/temperature_room=")), cleared.toString());
+        assertTrue(bridge.isHousekept());
+    }
+
+    @Test
+    void republishesTheDiscoveryWhenHomeAssistantStarts() throws Exception {
+        observe("homeassistant/device/#");
+        startBridge();
+        expect(DEVICE.topic() + "=" + DEVICE.payload());
+
+        publish("homeassistant/status", "online", false);
+
+        expect(DEVICE.topic() + "=" + DEVICE.payload());
     }
 }

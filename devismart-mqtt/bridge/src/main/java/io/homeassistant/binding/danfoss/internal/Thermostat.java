@@ -72,6 +72,10 @@ public class Thermostat implements ISDGPeerHandler {
     // If the thermostat never reports its mode after connecting, postponed commands go out anyway
     static final long SYNC_TIMEOUT_S = 60;
 
+    // A target temperature sent after a pending mode change whose setpoint is not known in advance
+    // (SCHEDULE: comfort or economy): sent once the thermostat reports the new mode
+    private static final String TARGET_AFTER_MODE = CHANNEL_SET_TARGET_TEMP + "@mode";
+
     private static final String[] SETPOINT_CHANNELS_BY_MODE = { CONTROL_MODE_MANUAL, CHANNEL_SETPOINT_MANUAL,
             CONTROL_MODE_OVERRIDE, CHANNEL_SETPOINT_TEMPORARY, CONTROL_MODE_VACATION, CHANNEL_SETPOINT_AWAY,
             CONTROL_MODE_PAUSE, CHANNEL_SETPOINT_ANTIFREEZE };
@@ -151,7 +155,7 @@ public class Thermostat implements ISDGPeerHandler {
 
     /** Queues a command from Home Assistant; never blocks. */
     public void submit(String sensorName, String payload) {
-        actor.execute(() -> {
+        onActor(() -> {
             try {
                 command(sensorName, payload);
             } catch (RuntimeException e) {
@@ -172,11 +176,17 @@ public class Thermostat implements ISDGPeerHandler {
         onActor(() -> packet(pkt));
     }
 
-    // After stop() the connection is closed asynchronously: late packets and statuses are dropped
-    // instead of throwing on opensdg's threads
+    // Exceptions are logged: the executor would swallow them. After stop() the connection is closed
+    // asynchronously: late packets and statuses are dropped instead of throwing on opensdg's threads
     private void onActor(Runnable task) {
         try {
-            actor.execute(task);
+            actor.execute(() -> {
+                try {
+                    task.run();
+                } catch (RuntimeException e) {
+                    logger.error("Thermostat {}: unexpected error", name, e);
+                }
+            });
         } catch (RejectedExecutionException e) {
             logger.trace("Thermostat {} stopped, event dropped", name);
         }
@@ -195,13 +205,19 @@ public class Thermostat implements ISDGPeerHandler {
         report(CHANNEL_DEVICE_CONNECTED, status == PeerStatus.ONLINE ? "ON" : "OFF");
         report(CHANNEL_DEVICE_CONNECTED_STATUS, String.format("%s;%s;%s", status, detail, description));
 
-        synced = false;
-        cancelSyncTimeout();
         if (status == PeerStatus.ONLINE) {
-            // The thermostat sends its whole state on connection; the relay counters are only
-            // sent on request
+            // The thermostat sends its whole state on connection, possibly handled before this
+            // status (synced is then already set: kept). Its mode is requested anyway, so that it is
+            // reported after this point; the relay counters are only sent on request
+            sendRefresh(DOMINION_SCHEDULER, SCHEDULER_CONTROL_INFO);
             sendRefresh(DOMINION_SYSTEM, SYSTEM_RUNTIME_INFO_RELAY_ON_TIME);
-            syncTimeout = actor.schedule(this::syncTimedOut, SYNC_TIMEOUT_S, TimeUnit.SECONDS);
+            if (!synced) {
+                cancelSyncTimeout();
+                syncTimeout = actor.schedule(this::syncTimedOut, SYNC_TIMEOUT_S, TimeUnit.SECONDS);
+            }
+        } else {
+            synced = false;
+            cancelSyncTimeout();
         }
     }
 
@@ -241,7 +257,9 @@ public class Thermostat implements ISDGPeerHandler {
         if (link.isConnected() && (synced || !replayEnabled)) {
             desired.remove(setting(sensorName, payload)); // Superseded
             if (CHANNEL_SET_TARGET_TEMP.equals(sensorName)) {
-                desired.remove(CHANNEL_SET_TARGET_TEMP); // A target still waiting for its mode
+                // Targets still waiting for a mode
+                desired.remove(CHANNEL_SET_TARGET_TEMP);
+                desired.remove(TARGET_AFTER_MODE);
             }
             apply(sensorName, payload);
             return;
@@ -263,13 +281,19 @@ public class Thermostat implements ISDGPeerHandler {
         if (!link.isConnected()) {
             logger.warn("Command {}={} postponed: thermostat {} is not connected, it will be sent on reconnection "
                     + "within {} min", sensorName, payload, name, TimeUnit.NANOSECONDS.toMinutes(replayMaxAgeNanos));
+        } else {
+            logger.info("Command {}={} queued until thermostat {} reports its mode", sensorName, payload, name);
         }
     }
 
     /**
      * The setting a command changes: its sensor name, except set_temperature_target, which changes
-     * the setpoint of the mode it is sent in (the desired mode if a mode change is pending). Stays
-     * set_temperature_target while that mode is unknown; null if that mode has no setpoint.
+     * the setpoint of the mode the thermostat is in:
+     * - after a pending mode change, the setpoint of that mode, or TARGET_AFTER_MODE if it depends
+     * on the schedule; null for OFF;
+     * - otherwise, if the mode is fresh (synced), the current setpoint;
+     * - otherwise set_temperature_target, resolved with the mode the thermostat reports when it is
+     * replayed (the mode may have changed while it was disconnected).
      */
     private String setting(String sensorName, String payload) {
         if (!CHANNEL_SET_TARGET_TEMP.equals(sensorName)) {
@@ -281,12 +305,12 @@ public class Thermostat implements ISDGPeerHandler {
                 return null;
             }
             String setpoint = setpointOfMode(mode.payload());
-            return setpoint != null ? setpoint : CHANNEL_SET_TARGET_TEMP; // SCHEDULE: home or away
+            return setpoint != null ? setpoint : TARGET_AFTER_MODE;
         }
-        if (Arrays.asList(TEMP_SETPOINTS).contains(currentSetpointCh)) {
+        if (synced && Arrays.asList(TEMP_SETPOINTS).contains(currentSetpointCh)) {
             return currentSetpointCh;
         }
-        return currentSetpointCh.isEmpty() ? CHANNEL_SET_TARGET_TEMP : null;
+        return CHANNEL_SET_TARGET_TEMP;
     }
 
     private static String setpointOfMode(String mode) {
@@ -312,31 +336,35 @@ public class Thermostat implements ISDGPeerHandler {
     }
 
     /**
-     * Sends the postponed commands: the mode first, then the others in arrival order. A target
-     * temperature whose mode was unknown waits for the thermostat to report the mode just sent.
+     * Sends the postponed commands in arrival order. A target temperature sent before a mode change
+     * goes to the setpoint of the mode reported now; one sent after a mode change that depends on
+     * the schedule waits for the thermostat to report the new mode.
      */
     private void replay() {
         purgeExpired();
         if (desired.isEmpty()) {
             return;
         }
-        List<Desired> commands = new ArrayList<>();
-        Desired mode = desired.remove(CHANNEL_CONTROL_MODE);
-        if (mode != null) {
-            commands.add(mode);
-        }
+        Desired mode = desired.get(CHANNEL_CONTROL_MODE);
         // Already in the requested mode: the thermostat has no new mode to report
-        boolean modeKnown = mode == null || mode.payload().equals(currentModeName);
-        Iterator<Map.Entry<String, Desired>> it = desired.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, Desired> entry = it.next();
-            if (!CHANNEL_SET_TARGET_TEMP.equals(entry.getKey())) {
-                commands.add(entry.getValue());
-                it.remove();
-            } else if (modeKnown) {
-                commands.add(entry.getValue()); // Resolved with the mode reported now
-                it.remove();
-            } // Else kept until the thermostat reports the new mode (modeReported)
+        boolean modeChanging = mode != null && !mode.payload().equals(currentModeName);
+        List<String> settings = new ArrayList<>(desired.keySet());
+        List<Desired> commands = new ArrayList<>();
+        for (int i = 0; i < settings.size(); i++) {
+            String setting = settings.get(i);
+            Desired d = desired.get(setting);
+            if (TARGET_AFTER_MODE.equals(setting)) {
+                if (modeChanging) {
+                    continue; // Kept until the thermostat reports the new mode (modeReported)
+                }
+                d = new Desired(CHANNEL_SET_TARGET_TEMP, d.payload(), d.receivedAtNanos());
+            } else if (CHANNEL_SET_TARGET_TEMP.equals(setting)
+                    && settings.subList(i + 1, settings.size()).contains(currentSetpointCh)) {
+                desired.remove(setting); // That setpoint is set explicitly afterwards
+                continue;
+            }
+            desired.remove(setting);
+            commands.add(d);
         }
         for (Desired d : commands) {
             logger.info("Sending command {}={} postponed while thermostat {} was disconnected", d.sensorName(),
@@ -474,12 +502,10 @@ public class Thermostat implements ISDGPeerHandler {
     }
 
     private void setSwitch(int msgClass, int msgCode, String payload) {
-        if (payload.trim().equalsIgnoreCase("ON")) {
-            sendPacket(new Dominion.Packet(msgClass, msgCode, true));
-        } else if (payload.trim().equalsIgnoreCase("OFF")) {
-            sendPacket(new Dominion.Packet(msgClass, msgCode, false));
-        } else {
-            throw new IllegalArgumentException("ON or OFF expected");
+        switch (payload.trim().toUpperCase()) {
+            case "ON", "1", "TRUE" -> sendPacket(new Dominion.Packet(msgClass, msgCode, true));
+            case "OFF", "0", "FALSE" -> sendPacket(new Dominion.Packet(msgClass, msgCode, false));
+            default -> throw new IllegalArgumentException("ON or OFF expected");
         }
     }
 

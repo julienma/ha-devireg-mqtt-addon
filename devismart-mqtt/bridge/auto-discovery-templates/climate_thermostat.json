@@ -4,7 +4,7 @@
     "name": "DeviReg Smart Thermostat",
     "device_class": "climate",
     "unique_id": "id_${deviceSN}_devi_thermostat",
-    "default_entity_id": "devireg_${deviceSN}_thermostat",
+    "default_entity_id": "climate.devireg_${deviceSN}_thermostat",
 
     "current_temperature_topic": "devi/state/${deviceSN}/temperature_current",
 

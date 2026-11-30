@@ -153,7 +153,7 @@ class DeviceDiscoveryTest {
     void anInvalidTemplateOnlyLosesItsEntity(@TempDir Path folder) throws Exception {
         Files.writeString(folder.resolve("broken.json"), "{ not json");
         Files.writeString(folder.resolve("room.json"), "{\"topic\": \"homeassistant/sensor/${deviceSN}_room/config\","
-                + "\"template\": {\"state_topic\": \"devi/state/${deviceSN}/temperature_room\"}}");
+                + "\"template\": {\"unique_id\": \"id_room\", \"state_topic\": \"devi/state/${deviceSN}/temperature_room\"}}");
 
         DeviceDiscovery.Device device = new DeviceDiscovery(folder, "1").device("123", 0);
 
@@ -162,5 +162,30 @@ class DeviceDiscoveryTest {
         assertTrue(components.has("123_room"));
         // No template defines the device: a default one
         assertEquals("DeviReg 123", config(device.payload()).getAsJsonObject("device").get("name").getAsString());
+    }
+
+    @Test
+    void templatesHomeAssistantWouldRejectAreSkipped(@TempDir Path folder) throws Exception {
+        String good = "{\"topic\": \"homeassistant/sensor/${deviceSN}_room/config\","
+                + "\"template\": {\"unique_id\": \"id_room\", \"default_entity_id\": \"devireg_room\"}}";
+        Files.writeString(folder.resolve("good.json"), good);
+        Files.writeString(folder.resolve("duplicate.json"), good);
+        Files.writeString(folder.resolve("no_id.json"), "{\"topic\": \"homeassistant/sensor/${deviceSN}_x/config\","
+                + "\"template\": {}}");
+        Files.writeString(folder.resolve("platform.json"), "{\"topic\": \"homeassistant/lamp/${deviceSN}_y/config\","
+                + "\"template\": {\"unique_id\": \"id_y\"}}");
+        Files.writeString(folder.resolve("wildcard.json"), "{\"topic\": \"homeassistant/sensor/+/config\","
+                + "\"template\": {\"unique_id\": \"id_z\"}}");
+        Files.writeString(folder.resolve("cloud.json"),
+                "{\"topic\": \"homeassistant/binary_sensor/${deviceSN}_binary_sensor_cloud_connected/config\","
+                        + "\"template\": {\"unique_id\": \"id_cloud\"}}");
+
+        DeviceDiscovery.Device device = new DeviceDiscovery(folder, "1").device("123", 0);
+
+        JsonObject components = config(device.payload()).getAsJsonObject("components");
+        assertEquals(List.of("123_room"), List.copyOf(components.keySet()));
+        assertEquals(List.of("homeassistant/sensor/123_room/config"), device.legacyTopics());
+        // Home Assistant expects <domain>.<object id>
+        assertEquals("sensor.devireg_room", components.getAsJsonObject("123_room").get("default_entity_id").getAsString());
     }
 }

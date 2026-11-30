@@ -182,18 +182,59 @@ class ThermostatTest {
     }
 
     @Test
-    void theModeGoesFirst() throws Exception {
+    void postponedCommandsKeepTheirOrder() throws Exception {
         online();
         controlInfo(ControlState.AtHome);
         offline();
 
         command("setpoint_comfort", "20");
         command("select_control_mode", "MANUAL");
+        command("setpoint_economy", "17");
         online();
         controlInfo(ControlState.AtHome);
 
-        assertEquals(List.of(SCHEDULER_CONTROL_MODE, SCHEDULER_SETPOINT_COMFORT),
-                link.codes().subList(0, 2));
+        assertEquals(List.of(SCHEDULER_SETPOINT_COMFORT, SCHEDULER_CONTROL_MODE, SCHEDULER_SETPOINT_ECONOMY),
+                link.codes());
+    }
+
+    @Test
+    void aPostponedTargetGoesToTheModeReportedOnReconnection() throws Exception {
+        online();
+        controlInfo(ControlState.AtHome); // Comfort
+        offline();
+
+        command("set_temperature_target", "18");
+        online();
+        controlInfo(ControlState.Away); // The schedule moved on while disconnected
+
+        assertEquals(List.of(SCHEDULER_SETPOINT_ECONOMY), link.codes());
+        assertEquals(18.0, sent(SCHEDULER_SETPOINT_ECONOMY).getDecimal());
+    }
+
+    @Test
+    void theModeReportedBeforeTheOnlineStatusCounts() throws Exception {
+        // The thermostat's first data can be handled before its ONLINE status
+        link.connected = true;
+        thermostat.handlePacket(new Dominion.Packet(DOMINION_SCHEDULER, SCHEDULER_CONTROL_INFO, ControlState.AtHome));
+        thermostat.reportStatus(PeerStatus.ONLINE, PeerStatus.Detail.NONE, null);
+        flush();
+
+        command("set_temperature_target", "21");
+
+        assertEquals(21.0, sent(SCHEDULER_SETPOINT_COMFORT).getDecimal());
+    }
+
+    @Test
+    void switchesAcceptTheUsualPayloads() throws Exception {
+        online();
+        controlInfo(ControlState.AtHome);
+        link.sent.clear();
+
+        command("switch_screen_lock", "1");
+        command("switch_forecast", "false");
+
+        assertTrue(sent(SYSTEM_UI_SAFETY_LOCK).getBoolean());
+        assertFalse(sent(SYSTEM_INFO_FORECAST_ENABLED).getBoolean());
     }
 
     @Test
@@ -272,7 +313,7 @@ class ThermostatTest {
     }
 
     @Test
-    void aLiveCommandSupersedesAPendingOne() throws Exception {
+    void aLaterExplicitSetpointSupersedesAPendingTarget() throws Exception {
         online();
         controlInfo(ControlState.AtHome);
         offline();

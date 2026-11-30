@@ -62,28 +62,37 @@ public class SDGPeerConnector implements Thermostat.Link {
 
         connection = new DeviSmartConnection(this);
 
+        // An exception would cancel every later run silently: the watchdog must never throw
         watchdog = scheduler.scheduleAtFixedRate(() -> {
-            if (connection == null || connection.getState() != Connection.State.CONNECTED) {
-                return;
-            }
-            if (System.currentTimeMillis() - lastPacket > 30000) {
-                logger.warn("Device is inactive during 30 seconds, reconnecting");
-                thingHandler.reportStatus(PeerStatus.OFFLINE, PeerStatus.Detail.COMMUNICATION_ERROR,
-                        "Communication timeout");
-                singleThread.execute(() -> {
-                    if (connection == null) {
-                        return; // We are being disposed
-                    }
-                    connection.close();
-                    scheduleReconnect();
-                });
-            } else if (System.currentTimeMillis() - lastPacket > 15000) {
-                logger.warn("Device is inactive during 15 seconds, sending PING");
-                thingHandler.ping();
+            try {
+                watch();
+            } catch (RuntimeException e) {
+                logger.error("Watchdog of peer {} failed", SDG.bin2hex(peerId), e);
             }
         }, 10, 10, TimeUnit.SECONDS);
 
         connect();
+    }
+
+    private void watch() {
+        if (connection == null || connection.getState() != Connection.State.CONNECTED) {
+            return;
+        }
+        if (System.currentTimeMillis() - lastPacket > 30000) {
+            logger.warn("Device is inactive during 30 seconds, reconnecting");
+            thingHandler.reportStatus(PeerStatus.OFFLINE, PeerStatus.Detail.COMMUNICATION_ERROR,
+                    "Communication timeout");
+            singleThread.execute(() -> {
+                if (connection == null) {
+                    return; // We are being disposed
+                }
+                connection.close();
+                scheduleReconnect();
+            });
+        } else if (System.currentTimeMillis() - lastPacket > 15000) {
+            logger.warn("Device is inactive during 15 seconds, sending PING");
+            thingHandler.ping();
+        }
     }
 
     public void dispose() {
