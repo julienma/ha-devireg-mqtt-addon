@@ -271,6 +271,25 @@ class ThermostatTest {
     }
 
     @Test
+    void aTargetTemperatureForTheScheduleIgnoresAStaleModeReport() throws Exception {
+        online();
+        controlInfo(ControlState.Manual);
+        offline();
+
+        command("select_control_mode", "SCHEDULE");
+        command("set_temperature_target", "18");
+        online();
+        controlInfo(ControlState.Manual);
+        controlInfo(ControlState.Manual); // Answer to a request sent before the mode change
+        assertEquals(List.of(SCHEDULER_CONTROL_MODE), link.codes());
+
+        controlInfo(ControlState.AtHome);
+
+        assertEquals(18.0, sent(SCHEDULER_SETPOINT_COMFORT).getDecimal());
+        assertFalse(link.codes().contains(SCHEDULER_SETPOINT_MANUAL));
+    }
+
+    @Test
     void aTargetTemperatureForTheCurrentScheduleGoesOutAtOnce() throws Exception {
         online();
         controlInfo(ControlState.Away);

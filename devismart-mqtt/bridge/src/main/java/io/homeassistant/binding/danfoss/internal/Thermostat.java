@@ -110,6 +110,9 @@ public class Thermostat implements ISDGPeerHandler {
 
     // Setting -> desired value, in arrival order
     private final LinkedHashMap<String, Desired> desired = new LinkedHashMap<>();
+    // The mode sent by the last replay: TARGET_AFTER_MODE waits for the thermostat to report it,
+    // not just any mode (a report already on its way can still carry the previous one)
+    private String replayedMode;
     // Connected and the mode reported since: commands can be applied right away
     private boolean synced = false;
     private ScheduledFuture<?> syncTimeout;
@@ -343,11 +346,15 @@ public class Thermostat implements ISDGPeerHandler {
     private void replay() {
         purgeExpired();
         if (desired.isEmpty()) {
+            replayedMode = null;
             return;
         }
         Desired mode = desired.get(CHANNEL_CONTROL_MODE);
+        if (mode != null) {
+            replayedMode = mode.payload();
+        }
         // Already in the requested mode: the thermostat has no new mode to report
-        boolean modeChanging = mode != null && !mode.payload().equals(currentModeName);
+        boolean modeChanging = replayedMode != null && !replayedMode.equals(currentModeName);
         List<String> settings = new ArrayList<>(desired.keySet());
         List<Desired> commands = new ArrayList<>();
         for (int i = 0; i < settings.size(); i++) {
@@ -365,6 +372,9 @@ public class Thermostat implements ISDGPeerHandler {
             }
             desired.remove(setting);
             commands.add(d);
+        }
+        if (!desired.containsKey(TARGET_AFTER_MODE)) {
+            replayedMode = null;
         }
         for (Desired d : commands) {
             logger.info("Sending command {}={} postponed while thermostat {} was disconnected", d.sensorName(),
@@ -510,16 +520,8 @@ public class Thermostat implements ISDGPeerHandler {
     }
 
     private void sendSchedule(byte[] week, byte[] week2) {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        try {
-            buffer.write(new Dominion.Packet(DOMINION_SCHEDULER, SCHEDULER_WEEK, week).getBuffer());
-            send(buffer.toByteArray());
-            buffer.reset();
-            buffer.write(new Dominion.Packet(DOMINION_SCHEDULER, SCHEDULER_WEEK_2, week2).getBuffer());
-            send(buffer.toByteArray());
-        } catch (IOException e) {
-            logger.error("Error sending schedule update command: {}", e.toString());
-        }
+        sendPacket(new Dominion.Packet(DOMINION_SCHEDULER, SCHEDULER_WEEK, week));
+        sendPacket(new Dominion.Packet(DOMINION_SCHEDULER, SCHEDULER_WEEK_2, week2));
     }
 
     private void setMode(String mode) {

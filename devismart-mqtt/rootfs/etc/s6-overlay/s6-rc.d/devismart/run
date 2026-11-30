@@ -47,12 +47,20 @@ case "$(option log_level info)" in
     *) log_level=INFO ;;
 esac
 
-if ! bashio::fs.file_exists /config/devi_config.json; then
-    bashio::log.warning "devi_config.json not found: waiting for the thermostats to be paired (see the documentation)"
-    while ! bashio::fs.file_exists /config/devi_config.json; do
+# The pairing tool saves the identity first, then the serial numbers: wait until it is done
+# (/tmp/devismart-pairing exists while it runs)
+paired() {
+    if bashio::fs.file_exists /tmp/devismart-pairing \
+        && kill -0 "$(cat /tmp/devismart-pairing 2>/dev/null)" 2>/dev/null; then
+        return 1 # Pairing in progress; a marker left by a killed tool holds a dead PID
+    fi
+    bashio::fs.file_exists /config/devi_config.json
+}
+if ! paired; then
+    bashio::log.warning "devi_config.json not found or pairing in progress: waiting for the thermostats to be paired (see the documentation)"
+    while ! paired; do
         sleep 5
     done
-    sleep 5 # Let the pairing finish writing the file
 fi
 
 if bashio::fs.file_exists /tmp/devismart-failed; then

@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -97,6 +98,10 @@ public class MqttBridge {
     // Discovery is only published once housekeeping succeeded (connection thread writes)
     private volatile boolean housekept = false;
     private volatile boolean stopping = false;
+    // Orders the "online" and "offline" announcements
+    private final Object statusLock = new Object();
+    // At most one pending housekeeping retry, whatever the number of reconnections (connection thread)
+    private ScheduledFuture<?> housekeepingRetry;
 
     // Not a daemon: keeps the JVM alive while the broker is unreachable, even without thermostats
     // (an exit with status 0 would be restarted by s6 at once, in a loop)
@@ -233,10 +238,17 @@ public class MqttBridge {
         if (!housekept) {
             housekeeping();
         }
-        try {
-            publishNow(STATUS_TOPIC, STATUS_ONLINE);
-        } catch (MqttException e) {
-            logger.warn("Failed to publish the bridge status: {}", e.toString());
+        // Never after stop() announced "offline": a clean disconnect does not send the Last Will,
+        // "online" would stay retained once the bridge is gone
+        synchronized (statusLock) {
+            if (stopping) {
+                return;
+            }
+            try {
+                publishNow(STATUS_TOPIC, STATUS_ONLINE);
+            } catch (MqttException e) {
+                logger.warn("Failed to publish the bridge status: {}", e.toString());
+            }
         }
         // Everything recorded so far, including while disconnected
         if (housekept) {
@@ -267,11 +279,15 @@ public class MqttBridge {
         } catch (MqttException | HousekeepingException e) {
             logger.warn("Discovery housekeeping failed ({}), discovery not published yet, retrying in {} s",
                     e.toString(), HOUSEKEEPING_RETRY_S);
-            connection.schedule(() -> guarded(this::retryHousekeeping), HOUSEKEEPING_RETRY_S, TimeUnit.SECONDS);
+            if (housekeepingRetry == null || housekeepingRetry.isDone()) {
+                housekeepingRetry = connection.schedule(() -> guarded(this::retryHousekeeping), HOUSEKEEPING_RETRY_S,
+                        TimeUnit.SECONDS);
+            }
         }
     }
 
     private void retryHousekeeping() {
+        housekeepingRetry = null; // This run: a failure schedules the next one
         if (housekept || stopping || !client.isConnected()) {
             return; // Done, or run again by the next connection
         }
@@ -468,10 +484,14 @@ public class MqttBridge {
     }
 
     private void stop() {
-        stopping = true;
         try {
+            synchronized (statusLock) {
+                stopping = true;
+                if (client != null && client.isConnected()) {
+                    publishNow(STATUS_TOPIC, STATUS_OFFLINE);
+                }
+            }
             if (client != null && client.isConnected()) {
-                publishNow(STATUS_TOPIC, STATUS_OFFLINE);
                 client.disconnect(2000);
             }
         } catch (MqttException e) {

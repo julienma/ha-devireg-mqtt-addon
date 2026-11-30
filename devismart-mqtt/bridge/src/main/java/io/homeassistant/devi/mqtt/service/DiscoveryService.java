@@ -52,6 +52,9 @@ public class DiscoveryService {
     private static final Logger logger = LoggerFactory.getLogger(DiscoveryService.class);
 
     static final Path CONFIG = Path.of("devi_config.json");
+    // Exists while pairing runs: the add-on's run script waits for it to disappear, otherwise it
+    // would start the bridge on the identity saved before the serial numbers are known
+    private static final Path PAIRING_MARKER = Path.of("/tmp/devismart-pairing");
     private static final int MAX_OTP_ATTEMPTS = 10;
     private static final long PAIRING_TIMEOUT_S = 60;
     private static final long SERIALS_TIMEOUT_S = 180;
@@ -130,21 +133,29 @@ public class DiscoveryService {
             }
             System.out.println("Received house: " + house.houseName);
 
-            // Saved at once: losing the key now would mean pairing again, with a new OTP
-            Map<String, String> serials = new ConcurrentHashMap<>();
-            PairingSupport.write(CONFIG, PairingSupport.buildConfig(privateKey, peerId, userName, house, serials));
-            System.out.println("Identity saved in /config/devi_config.json");
+            // Also removed if the tool is interrupted (shutdown hook)
+            // Holds the tool's PID: the run script ignores a marker left by a killed tool
+            Files.writeString(PAIRING_MARKER, String.valueOf(ProcessHandle.current().pid()));
+            PAIRING_MARKER.toFile().deleteOnExit();
+            try {
+                // Saved at once: losing the key now would mean pairing again, with a new OTP
+                Map<String, String> serials = new ConcurrentHashMap<>();
+                PairingSupport.write(CONFIG, PairingSupport.buildConfig(privateKey, peerId, userName, house, serials));
+                System.out.println("Identity saved in /config/devi_config.json");
 
-            List<String> peers = new ArrayList<>();
-            if (house.rooms != null) {
-                for (DominionConfiguration.Room room : house.rooms) {
-                    System.out.println("Received DeviSmart thing: " + room.peerId + " " + room.roomName);
-                    peers.add(room.peerId);
+                List<String> peers = new ArrayList<>();
+                if (house.rooms != null) {
+                    for (DominionConfiguration.Room room : house.rooms) {
+                        System.out.println("Received DeviSmart thing: " + room.peerId + " " + room.roomName);
+                        peers.add(room.peerId);
+                    }
                 }
+                collectSerials(peers, serials);
+                PairingSupport.write(CONFIG, PairingSupport.buildConfig(privateKey, peerId, userName, house, serials));
+                return report(peers, serials);
+            } finally {
+                Files.deleteIfExists(PAIRING_MARKER);
             }
-            collectSerials(peers, serials);
-            PairingSupport.write(CONFIG, PairingSupport.buildConfig(privateKey, peerId, userName, house, serials));
-            return report(peers, serials);
         } finally {
             GridConnectionKeeper.RemoveUser();
         }

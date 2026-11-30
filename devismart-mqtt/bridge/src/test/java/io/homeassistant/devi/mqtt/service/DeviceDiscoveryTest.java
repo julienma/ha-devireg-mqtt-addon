@@ -134,8 +134,8 @@ class DeviceDiscoveryTest {
         assertEquals(templates, components.size());
         assertEquals(templates, device.legacyTopics().size());
         assertTrue(device.legacyTopics().contains("homeassistant/climate/123_devi_thermostat/config"));
-        assertEquals(List.of("homeassistant/binary_sensor/123_binary_sensor_cloud_connected/config"),
-                device.removedTopics());
+        assertEquals(List.of("homeassistant/binary_sensor/123_binary_sensor_cloud_connected/config",
+                "devi/state/123/binary_sensor_cloud_connected"), device.removedTopics());
 
         JsonObject climate = components.getAsJsonObject("123_devi_thermostat");
         assertEquals("climate", climate.get("platform").getAsString());

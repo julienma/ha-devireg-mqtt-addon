@@ -40,7 +40,9 @@ public class DeviceDiscovery {
 
     // Entities removed since the single-entity templates (their retained config is deleted)
     private static final String[] REMOVED_ENTITY_TOPICS = {
-            "homeassistant/binary_sensor/%s_binary_sensor_cloud_connected/config" };
+            "homeassistant/binary_sensor/%s_binary_sensor_cloud_connected/config",
+            // Its last state, retained since 0.5.4
+            "devi/state/%s/binary_sensor_cloud_connected" };
 
     // Home Assistant rejects the whole device if one component has an unknown platform
     private static final Set<String> PLATFORMS = Set.of("binary_sensor", "button", "climate", "number", "select",
