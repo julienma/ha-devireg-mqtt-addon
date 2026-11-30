@@ -9,8 +9,7 @@ LABEL io.hass.arch="amd64 aarch64"
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
 		maven \
-        openjdk-${JAVA_VERSION}-jdk-headless \
-        zip && \
+        openjdk-${JAVA_VERSION}-jdk-headless && \
     c_rehash && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*

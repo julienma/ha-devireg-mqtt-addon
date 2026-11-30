@@ -27,6 +27,8 @@ public class MQTTService {
     // after the discovery message would reach the broker before the entity subscribed to it
     private static final long STATES_AFTER_DISCOVERY_DELAY_MS = 5_000;
 
+    private static final long SUBSCRIBE_RETRY_MS = 5_000;
+
     private static final Logger logger = LoggerFactory.getLogger(MQTTService.class);
 
     private String broker;
@@ -183,6 +185,13 @@ public class MQTTService {
             try {
                 client.connect(options);
             } catch (MqttException e) {
+                int reason = e.getReasonCode();
+                if (reason == MqttException.REASON_CODE_FAILED_AUTHENTICATION
+                        || reason == MqttException.REASON_CODE_NOT_AUTHORIZED) {
+                    // Exit instead: entrypoint.sh then fetches the credentials provided by Home
+                    // Assistant again (they change when the Mosquitto add-on is reinstalled)
+                    throw new IllegalStateException("Broker " + broker + " refused the credentials", e);
+                }
                 logger.warn("Connection to broker {} failed: {}, retrying in 5 s", broker, e.toString());
                 try {
                     Thread.sleep(5000);
@@ -195,11 +204,22 @@ public class MQTTService {
     }
 
     private void onConnected() {
-        try {
-            client.subscribe(new String[] { commandsTopic, HA_STATUS_TOPIC }, new int[] { 1, 1 });
-            logger.info("Subscribed to {} and {}", commandsTopic, HA_STATUS_TOPIC);
-        } catch (MqttException e) {
-            logger.warn("Failed to subscribe to {}: {}", commandsTopic, e.toString());
+        // Without the subscription the bridge would announce "online" but ignore every command
+        while (!subscribe()) {
+            synchronized (this) {
+                if (stopping) {
+                    return;
+                }
+            }
+            if (!client.isConnected()) {
+                return; // connectComplete() runs this again once reconnected
+            }
+            try {
+                Thread.sleep(SUBSCRIBE_RETRY_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt(); // close(): shutting down
+                return;
+            }
         }
         synchronized (this) {
             if (stopping) {
@@ -208,6 +228,18 @@ public class MQTTService {
             send(STATUS_TOPIC, STATUS_ONLINE, true);
         }
         republishAll();
+    }
+
+    private boolean subscribe() {
+        try {
+            client.subscribe(new String[] { commandsTopic, HA_STATUS_TOPIC }, new int[] { 1, 1 });
+            logger.info("Subscribed to {} and {}", commandsTopic, HA_STATUS_TOPIC);
+            return true;
+        } catch (MqttException e) {
+            logger.warn("Failed to subscribe to {}: {}, retrying in {} s", commandsTopic, e.toString(),
+                    SUBSCRIBE_RETRY_MS / 1000);
+            return false;
+        }
     }
 
     private void stop() {

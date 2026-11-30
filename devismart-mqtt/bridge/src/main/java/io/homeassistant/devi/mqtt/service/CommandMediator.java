@@ -29,6 +29,9 @@ public class CommandMediator implements Mediator {
         thread.setDaemon(true);
         return thread;
     });
+    // Held while replay() takes and sends postponed commands, and while a live command supersedes
+    // them: a replayed command is never sent after a newer live one for the same setting
+    private final Object replayLock = new Object();
 
     /** Commands for a disconnected thermostat are replayed on reconnection if younger than this (0: never). */
     public CommandMediator(long replayMaxAgeMinutes) {
@@ -68,9 +71,12 @@ public class CommandMediator implements Mediator {
                 }
                 return;
             }
-            // A postponed command for the same setting must not overwrite this one later
-            pendingCommands.remove(inputCommand.deviceId, inputCommand.sensorName);
-            send(handler, inputCommand);
+            // A postponed command for the same setting must not overwrite this one later, including
+            // one replay() has already taken: wait for it to be sent first
+            synchronized (replayLock) {
+                pendingCommands.remove(inputCommand.deviceId, inputCommand.sensorName);
+                send(handler, inputCommand);
+            }
         } else {
             // Unknown serial number, or a thermostat not started yet (they start 5 s apart)
             logger.warn("Command {}={} dropped: no thermostat {}", inputCommand.sensorName, inputCommand.payload,
@@ -87,20 +93,22 @@ public class CommandMediator implements Mediator {
         // set_temperature_target applies to the setpoint of the current mode: if the mode is about to
         // change, it stays pending until the next replay, once the thermostat has reported the new
         // mode (a live command still supersedes it meanwhile)
-        boolean modeChanges = pendingCommands.has(deviceId, CHANNEL_CONTROL_MODE);
-        List<InputCommand> commands = pendingCommands.take(deviceId, expired,
-                command -> modeChanges && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName));
-        if (modeChanges && pendingCommands.has(deviceId, CHANNEL_SET_TARGET_TEMP)) {
-            replayScheduler.schedule(() -> replay(deviceId), REPLAY_DELAY_S, TimeUnit.SECONDS);
-        }
-        for (InputCommand command : commands) {
-            logger.info("Sending command {}={} postponed while thermostat {} was disconnected", command.sensorName,
-                    command.payload, deviceId);
-            try {
-                send(handler, command);
-            } catch (RuntimeException e) {
-                logger.warn("Postponed command {}={} for thermostat {} failed: {}", command.sensorName,
-                        command.payload, deviceId, e.toString());
+        synchronized (replayLock) {
+            boolean modeChanges = pendingCommands.has(deviceId, CHANNEL_CONTROL_MODE);
+            List<InputCommand> commands = pendingCommands.take(deviceId, expired,
+                    command -> modeChanges && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName));
+            if (modeChanges && pendingCommands.has(deviceId, CHANNEL_SET_TARGET_TEMP)) {
+                replayScheduler.schedule(() -> replay(deviceId), REPLAY_DELAY_S, TimeUnit.SECONDS);
+            }
+            for (InputCommand command : commands) {
+                logger.info("Sending command {}={} postponed while thermostat {} was disconnected",
+                        command.sensorName, command.payload, deviceId);
+                try {
+                    send(handler, command);
+                } catch (RuntimeException e) {
+                    logger.warn("Postponed command {}={} for thermostat {} failed: {}", command.sensorName,
+                            command.payload, deviceId, e.toString());
+                }
             }
         }
         for (InputCommand command : expired) {
