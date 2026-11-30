@@ -4,5 +4,6 @@ mqtt_config.json
 
 # Build output and local tooling
 target/
+dependency-reduced-pom.xml
 .claude/
 .DS_Store

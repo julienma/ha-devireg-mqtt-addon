@@ -1,0 +1,17 @@
+configuration:
+  host:
+    name: Hôte MQTT
+    description: Nom du broker MQTT, core-mosquitto pour l'add-on Mosquitto.
+  port:
+    name: Port MQTT
+  user:
+    name: Utilisateur MQTT
+    description: Laisser vide pour utiliser le broker et les identifiants fournis par Home Assistant.
+  password:
+    name: Mot de passe MQTT
+  log_level:
+    name: Niveau de journalisation
+    description: debug affiche chaque message publié sur MQTT.
+  command_replay_minutes:
+    name: Délai de rejeu des commandes (minutes)
+    description: Une commande envoyée pendant qu'un thermostat est déconnecté lui est transmise à la reconnexion si elle a moins de ce délai ; 0 la jette.

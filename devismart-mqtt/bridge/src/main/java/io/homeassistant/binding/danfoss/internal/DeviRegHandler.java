@@ -22,7 +22,6 @@ import java.text.DateFormat;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 import io.homeassistant.devi.mqtt.service.ScheduleManager;
@@ -55,8 +54,9 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
 
     private final Logger logger = LoggerFactory.getLogger(DeviRegHandler.class);
     private SDGPeerConnector connHandler = new SDGPeerConnector(this, scheduler);
-    private byte currentMode = -1;
-    private String currentSetpointCh = "";
+    // Both written by the thermostat's receive thread, read by the MQTT and command-replay threads
+    private volatile byte currentMode = -1;
+    private volatile String currentSetpointCh = "";
 	private double currentTargetTemp = 0;
 	private byte current_regulation_type = 1; // floor
     private Dominion.@Nullable Version firmwareVer;
@@ -69,17 +69,26 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     // Some thermostats send MDG_CONNECTED_TO_SERVER as ON, OFF, OFF every ~7 s while their data
     // keeps flowing through the cloud: OFF is only reported once no ON came for this long
     private static final long CLOUD_DISCONNECTED_DELAY_S = 30;
-    private @Nullable Boolean cloudConnected;
-    private @Nullable ScheduledFuture<?> cloudDisconnectedReport;
+    private final DelayedOffSwitch cloudConnected = new DelayedOffSwitch(scheduler, CLOUD_DISCONNECTED_DELAY_S,
+            TimeUnit.SECONDS, on -> updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.from(on)));
+
+    private volatile @Nullable Runnable onlineListener;
 
     public DeviRegHandler(Thing thing) {
         super(thing);
+    }
+
+    /** Called each time the thermostat comes online. */
+    public void setOnlineListener(Runnable listener) {
+        onlineListener = listener;
     }
 
     public boolean isConnected() {
         return connHandler.isConnected();
     }
 
+    // Live commands (MQTT thread) and replayed ones (command-replay thread) never interleave:
+    // CommandMediator, the only caller, serializes them per thermostat
     public void handleCommand(String sensorId, String payload) {
 
         ChannelUID ch = new ChannelUID(new ThingUID("cmd", "danfoss", "devismart"), sensorId);
@@ -105,6 +114,14 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
                 if (Arrays.asList(TEMP_SETPOINTS).contains(currentSetpointCh)) {
                     ChannelUID tempChannelUID = new ChannelUID(new ThingUID("cmd", "danfoss", "devismart"), currentSetpointCh);
                     handleCommand(tempChannelUID, new DecimalType(payload));
+                } else if (currentSetpointCh.isEmpty()) {
+                    // The target temperature goes to the setpoint of the current mode, still unknown.
+                    // The thermostat's serial number is in the preceding command log line
+                    logger.warn("Command {}={} ignored: the thermostat has not reported its mode yet", sensorId,
+                            payload);
+                } else {
+                    logger.warn("Command {}={} ignored: the thermostat's current mode has no adjustable "
+                            + "setpoint ({})", sensorId, payload, currentSetpointCh);
                 }
                 
                 break;
@@ -390,7 +407,7 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     @Override
     public void dispose() {
         connHandler.dispose();
-        cancelCloudDisconnectedReport();
+        cloudConnected.cancel();
     }
 
     private void reportTemperature(String ch, double temp) {
@@ -424,40 +441,6 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     private void reportSwitch(String ch, boolean on) {
         logger.trace("Received {} = {}", ch, on);
         updateState(ch, OnOffType.from(on));
-    }
-
-    private synchronized void reportCloudConnected(boolean on) {
-        logger.trace("Received {} = {}", CHANNEL_MDG_CONNECTED_TO_CLOUD, on);
-        if (on) {
-            cancelCloudDisconnectedReport();
-            if (!Boolean.TRUE.equals(cloudConnected)) {
-                cloudConnected = true;
-                updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.ON);
-            }
-        } else if (!Boolean.FALSE.equals(cloudConnected) && cloudDisconnectedReport == null) {
-            cloudDisconnectedReport = scheduler.schedule(this::reportCloudDisconnected,
-                    CLOUD_DISCONNECTED_DELAY_S, TimeUnit.SECONDS);
-        }
-    }
-
-    private synchronized void reportCloudDisconnected() {
-        ScheduledFuture<?> pending = cloudDisconnectedReport;
-        // cancel(false) does not stop a run already waiting for the lock: bail out if this run was
-        // cancelled (field cleared) or superseded by a newer report that is not due yet
-        if (pending == null || pending.getDelay(TimeUnit.NANOSECONDS) > 0) {
-            return;
-        }
-        cloudDisconnectedReport = null;
-        cloudConnected = false;
-        updateState(CHANNEL_MDG_CONNECTED_TO_CLOUD, OnOffType.OFF);
-    }
-
-    private synchronized void cancelCloudDisconnectedReport() {
-        ScheduledFuture<?> pending = cloudDisconnectedReport;
-        if (pending != null) {
-            pending.cancel(false);
-            cloudDisconnectedReport = null;
-        }
     }
 
     private void reportDecimal(String ch, long value) {
@@ -599,9 +582,12 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
             case SCHEDULER_SETPOINT_MAX_FLOOR:
                 reportTemperature(CHANNEL_SETPOINT_MAX_FLOOR, pkt.getDecimal());
                 break;
-            case MDG_CONNECTED_TO_SERVER:
-                reportCloudConnected(pkt.getBoolean());
+            case MDG_CONNECTED_TO_SERVER: {
+                boolean on = pkt.getBoolean();
+                logger.trace("Received {} = {}", CHANNEL_MDG_CONNECTED_TO_CLOUD, on);
+                cloudConnected.update(on);
                 break;
+            }
             case SCHEDULER_WEEK:
                 byte[] shBuffer1 = pkt.getArray();
                 if(scheduleManager.putScheduleBytes(shBuffer1)) {
@@ -786,5 +772,10 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
 		
 		updateState(CHANNEL_DEVICE_CONNECTED, OnOffType.from(status==ThingStatus.ONLINE));
 		updateState(CHANNEL_DEVICE_CONNECTED_STATUS, new StringType(String.format("%s;%s;%s", status.toString(), statusDetail.toString(), description)) );
+
+        Runnable listener = onlineListener;
+        if (status == ThingStatus.ONLINE && listener != null) {
+            listener.run();
+        }
     }
 }

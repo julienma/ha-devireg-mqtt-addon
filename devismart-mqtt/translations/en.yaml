@@ -1,4 +1,17 @@
 configuration:
-  message:
-    name: Message
-    description: The message that will be printed to the log when starting this example add-on.
+  host:
+    name: MQTT host
+    description: MQTT broker hostname, core-mosquitto for the Mosquitto add-on.
+  port:
+    name: MQTT port
+  user:
+    name: MQTT user
+    description: Leave empty to use the broker and credentials provided by Home Assistant.
+  password:
+    name: MQTT password
+  log_level:
+    name: Log level
+    description: debug logs every message published to MQTT.
+  command_replay_minutes:
+    name: Command replay window (minutes)
+    description: A command sent while its thermostat is disconnected is sent on reconnection if it is younger than this; 0 drops it.

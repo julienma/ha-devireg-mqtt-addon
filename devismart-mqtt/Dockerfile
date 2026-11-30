@@ -8,10 +8,8 @@ LABEL io.hass.arch="amd64 aarch64"
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-		xmlstarlet \
 		maven \
-        openjdk-${JAVA_VERSION}-jre-headless \
-        zip && \
+        openjdk-${JAVA_VERSION}-jdk-headless && \
     c_rehash && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
@@ -25,10 +23,6 @@ COPY bridge/src ./src
 COPY bridge/pom.xml ./pom.xml
 COPY bridge/auto-discovery-templates ./auto-discovery-templates
 
-# change Java version to 17 (21 in latest versions)
-RUN xmlstarlet ed --inplace -N pom=http://maven.apache.org/POM/4.0.0 -u "/pom:project/pom:properties/pom:maven.compiler.source" --value "21" ./pom.xml
-RUN xmlstarlet ed --inplace -N pom=http://maven.apache.org/POM/4.0.0 -u "/pom:project/pom:properties/pom:maven.compiler.target" --value "21" ./pom.xml
-
 # download dependencies
 RUN mvn dependency:go-offline
 
@@ -41,16 +35,12 @@ ARG JAVA_VERSION=21
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-        locales \
-        locales-all \
-        openjdk-${JAVA_VERSION}-jre-headless \
-        zip && \
+        curl \
+        jq \
+        openjdk-${JAVA_VERSION}-jre-headless && \
     c_rehash && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
-	
-# ssh server 
-RUN apt-get update && apt-get install -y python3
 
 
 # Set the working directory inside the container

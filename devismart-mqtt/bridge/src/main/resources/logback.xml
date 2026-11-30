@@ -5,7 +5,8 @@
         </encoder>
     </appender>
 
-    <root level="info">
+    <!-- LOG_LEVEL is set by entrypoint.sh from the add-on's log_level option -->
+    <root level="${LOG_LEVEL:-INFO}">
         <appender-ref ref="STDOUT" />
     </root>
     <!--

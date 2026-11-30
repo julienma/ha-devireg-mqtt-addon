@@ -1,4 +1,30 @@
 <!-- https://developers.home-assistant.io/docs/add-ons/presentation#keeping-a-changelog -->
+## 0.5.5-patched
+- Prebuilt images (ghcr.io/julienma/{arch}-addon-devismart-mqtt): installs and updates download the
+  image instead of compiling the bridge on the Home Assistant host for 10 to 20 minutes
+- Entities become unavailable when the bridge stops (MQTT Last Will on devi/bridge/status), and
+  sensors also when their thermostat is disconnected, instead of showing stale values. Entities
+  taking commands (climate, setpoints, mode, switches) stay available while the thermostat is
+  disconnected, so they can still be set (see below). Applies to custom templates too
+- Discovery and states are republished when Home Assistant restarts and after a broker reconnection:
+  entities no longer stay unknown, and states produced while disconnected are no longer lost
+- A command sent to a disconnected thermostat is sent when it reconnects, if it is younger than the
+  new "command replay window" option (10 min by default, 0 to drop it as before). Useful with
+  thermostats that are only reachable on and off
+- MQTT broker and credentials are taken from Home Assistant when no MQTT user is set
+- The bridge restarts by itself after a fatal error or running out of memory (256 MB heap), and a
+  broken room or template is skipped instead of stopping everything
+- New "log level" option; each published message is only logged at debug
+- Smaller image: the unused locales, locales-all, zip and Python packages are no longer installed
+- Waiting mode: no more web server on port 8000, the bridge starts once the thermostats are paired
+- A target temperature that cannot be applied (thermostat mode not reported yet, or a mode without
+  adjustable setpoint) is logged instead of being silently ignored
+- MQTT keepalive 30 s instead of 60 s: a broker that stopped answering is noticed in about 1 min
+- Retained commands are ignored (they were replayed on every reconnection)
+- protobuf-java 3.25.9 (CVE-2024-7254), logback 1.5.38 (CVE-2024-12798, CVE-2024-12801,
+  CVE-2025-11226 and others)
+- Unit and integration tests, run by GitHub Actions with the image build
+
 ## 0.5.4-patched
 - MQTT: a publish error or concurrent reconnect while the client was already connected sent the
   bridge into an endless "Client is connected (32100)" retry loop every 5 s, with a stack trace
