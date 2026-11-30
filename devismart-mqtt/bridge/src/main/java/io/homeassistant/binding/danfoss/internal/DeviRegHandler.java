@@ -122,6 +122,14 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
                 if (Arrays.asList(TEMP_SETPOINTS).contains(currentSetpointCh)) {
                     ChannelUID tempChannelUID = new ChannelUID(new ThingUID("cmd", "danfoss", "devismart"), currentSetpointCh);
                     handleCommand(tempChannelUID, new DecimalType(payload));
+                } else if (currentSetpointCh.isEmpty()) {
+                    // The target temperature goes to the setpoint of the current mode, still unknown.
+                    // The thermostat's serial number is in the preceding command log line
+                    logger.warn("Command {}={} ignored: the thermostat has not reported its mode yet", sensorId,
+                            payload);
+                } else {
+                    logger.warn("Command {}={} ignored: the thermostat's current mode has no adjustable "
+                            + "setpoint ({})", sensorId, payload, currentSetpointCh);
                 }
                 
                 break;

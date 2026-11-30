@@ -95,6 +95,9 @@ public class MQTTService {
             // Thermostat threads publish concurrently, the default limit of 10 in-flight
             // QoS 1 messages makes publish() fail with "Too many publishes in progress"
             options.setMaxInflight(100);
+            // A connection the broker stopped answering is noticed after about two keepalives:
+            // ~1 min instead of ~2 min with the default 60 s, while tolerating a busy host
+            options.setKeepAliveInterval(30);
             // Published by the broker if the bridge disappears without disconnecting
             options.setWill(STATUS_TOPIC, STATUS_OFFLINE.getBytes(StandardCharsets.UTF_8), 1, true);
 

@@ -14,6 +14,9 @@
 - New "log level" option; each published message is only logged at debug
 - Smaller image: the unused locales, locales-all, zip and Python packages are no longer installed
 - Waiting mode: no more web server on port 8000, the bridge starts once the thermostats are paired
+- A target temperature that cannot be applied (thermostat mode not reported yet, or a mode without
+  adjustable setpoint) is logged instead of being silently ignored
+- MQTT keepalive 30 s instead of 60 s: a broker that stopped answering is noticed in about 1 min
 - Retained commands are ignored (they were replayed on every reconnection)
 - protobuf-java 3.25.9 (CVE-2024-7254), logback 1.5.38 (CVE-2024-12798, CVE-2024-12801,
   CVE-2025-11226 and others)
