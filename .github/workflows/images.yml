@@ -140,7 +140,11 @@ jobs:
           expect homeassistant/device/devireg_123/config ""
           expect devi/state/123/binary_sensor_device_connected OFF
           expect devi/state/123/sensor_device_connected "OFFLINE;CONFIGURATION_ERROR;Peer ID is not set"
-          docker logs addon 2>&1 | tail -20
+          # The options were read: debug logging on, valid replay window
+          docker logs addon > addon.log 2>&1
+          tail -20 addon.log
+          grep -q "Message published to topic" addon.log
+          ! grep -q "Invalid --command-replay-minutes" addon.log
 
       - name: Push
         uses: docker/build-push-action@v7
