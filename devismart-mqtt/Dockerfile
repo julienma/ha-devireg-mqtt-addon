@@ -1,66 +1,28 @@
-ARG BUILD_ARCH
+ARG BUILD_ARCH=amd64
 ARG BUILD_FROM=ghcr.io/home-assistant/${BUILD_ARCH}-base-debian:latest
 
-FROM $BUILD_FROM AS build
-ARG JAVA_VERSION=21
-
-LABEL io.hass.arch="amd64 aarch64"
-
-RUN apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-		maven \
-        openjdk-${JAVA_VERSION}-jdk-headless && \
-    c_rehash && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
-# Set the working directory inside the container
+# Build stage: the bridge, and a Java runtime reduced to the modules it uses (~40 MB instead of a
+# full JRE)
+FROM maven:3-eclipse-temurin-21 AS build
 WORKDIR /app
-
-# Patched bridge source is vendored in bridge/ (bob-tm/ha-devi-mqtt @ dc38368 + fixes),
-# so the build no longer depends on a moving GitHub HEAD
-COPY bridge/src ./src
 COPY bridge/pom.xml ./pom.xml
-COPY bridge/auto-discovery-templates ./auto-discovery-templates
+RUN mvn -B -q dependency:go-offline
+COPY bridge/src ./src
+RUN mvn -B -q package -DskipTests
+RUN jlink --add-modules "$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps target/ha-devi-mqtt.jar)" \
+        --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /opt/java
 
-# download dependencies
-RUN mvn dependency:go-offline
-
-# Build the project
-RUN mvn clean package -DskipTests
-
-# Stage 2: Create the final image to run the application
+# Home Assistant base image: s6-overlay runs the bridge (rootfs/etc/s6-overlay), bashio reads the
+# add-on options
 FROM $BUILD_FROM
-ARG JAVA_VERSION=21
+ARG BUILD_VERSION=dev
+ENV DEVISMART_VERSION=${BUILD_VERSION} \
+    PATH="/opt/java/bin:${PATH}"
 
-RUN apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-        curl \
-        jq \
-        openjdk-${JAVA_VERSION}-jre-headless && \
-    c_rehash && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
-
-# Set the working directory inside the container
-WORKDIR /app
-
-# Create a directory for configuration files
-RUN mkdir /app/auto-discovery-templates
-
-# Copy the JAR file from the build stage
-COPY --from=build /app/target/ha-devi-mqtt.jar ./ha-devi-mqtt.jar
-COPY --from=build /app/auto-discovery-templates /app/auto-discovery-templates
-
-# Expose volume with configuration and userdata dir
-VOLUME /config
-
-#config script
+COPY --from=build /opt/java /opt/java
+COPY --from=build /app/target/ha-devi-mqtt.jar /app/ha-devi-mqtt.jar
+COPY bridge/auto-discovery-templates /app/auto-discovery-templates
+COPY rootfs /
 COPY config.sh /config.sh
-RUN chmod +x /config.sh
 
-# Set working directory and entrypoint
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-ENTRYPOINT ["/entrypoint.sh"]
+WORKDIR /app

@@ -1,6 +1,5 @@
 #!/bin/bash
+# Pairing: run with "docker exec -it <container> /config.sh". Writes /config/devi_config.json, which
+# the running add-on picks up by itself.
 
-cp /app/ha-devi-mqtt.jar /config
-cd /config
-java -cp ha-devi-mqtt.jar io.homeassistant.devi.mqtt.service.DiscoveryService
-rm /config/ha-devi-mqtt.jar
+cd /config && exec java -cp /app/ha-devi-mqtt.jar io.homeassistant.devi.mqtt.service.DiscoveryService
