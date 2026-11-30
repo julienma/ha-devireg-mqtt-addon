@@ -100,9 +100,10 @@ public class PendingCommands {
         return replay;
     }
 
-    /** Whether a command for this setting is pending. */
+    /** Whether a command for this setting is pending and young enough to be replayed. */
     public synchronized boolean has(String deviceId, String sensorName) {
         Map<String, Pending> pending = byDevice.get(deviceId);
-        return pending != null && pending.containsKey(settingKey(sensorName));
+        Pending p = pending == null ? null : pending.get(settingKey(sensorName));
+        return p != null && clockMs.getAsLong() - p.receivedAtMs() <= maxAgeMs;
     }
 }

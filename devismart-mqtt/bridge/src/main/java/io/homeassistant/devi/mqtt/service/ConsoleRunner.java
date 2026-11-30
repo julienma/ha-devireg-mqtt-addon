@@ -256,7 +256,10 @@ public class ConsoleRunner {
             config.remove("payload_available");
             config.remove("payload_not_available");
         }
-        if (config.has("availability") || config.has("availability_topic")) {
+        // Including the abbreviated keys of MQTT discovery: Home Assistant rejects a config that
+        // has both availability and availability_topic
+        if (config.has("availability") || config.has("availability_topic") || config.has("avty")
+                || config.has("avty_t")) {
             return;
         }
 
@@ -266,7 +269,8 @@ public class ConsoleRunner {
         bridge.addProperty("topic", MQTTService.STATUS_TOPIC);
         availability.add(bridge);
 
-        String stateTopic = config.has("state_topic") ? config.get("state_topic").getAsString() : "";
+        String stateTopic = config.has("state_topic") ? config.get("state_topic").getAsString()
+                : config.has("stat_t") ? config.get("stat_t").getAsString() : "";
         if (!stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED)
                 && !stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED_STATUS)) {
             JsonObject thermostat = new JsonObject();

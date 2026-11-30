@@ -72,4 +72,22 @@ class ConsoleRunnerTest {
 
         assertFalse(config.has("availability"));
     }
+
+    @Test
+    void abbreviatedCustomAvailabilityIsKept() {
+        JsonObject config = config("{\"stat_t\":\"devi/state/123/temperature_room\",\"avty_t\":\"x\"}");
+
+        ConsoleRunner.addAvailability(config, "123");
+
+        assertFalse(config.has("availability"));
+    }
+
+    @Test
+    void abbreviatedConnectionSensorOnlyFollowsTheBridge() {
+        JsonObject config = config("{\"stat_t\":\"devi/state/123/binary_sensor_device_connected\"}");
+
+        ConsoleRunner.addAvailability(config, "123");
+
+        assertEquals(1, config.getAsJsonArray("availability").size());
+    }
 }

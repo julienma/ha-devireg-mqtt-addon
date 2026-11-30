@@ -55,7 +55,8 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
     private final Logger logger = LoggerFactory.getLogger(DeviRegHandler.class);
     private SDGPeerConnector connHandler = new SDGPeerConnector(this, scheduler);
     private byte currentMode = -1;
-    private String currentSetpointCh = "";
+    // Written by the thermostat's receive thread, read by the MQTT and command-replay threads
+    private volatile String currentSetpointCh = "";
 	private double currentTargetTemp = 0;
 	private byte current_regulation_type = 1; // floor
     private Dominion.@Nullable Version firmwareVer;
@@ -86,18 +87,9 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
         return connHandler.isConnected();
     }
 
-    // Live commands (MQTT thread) and replayed ones (command-replay thread) must not interleave,
-    // e.g. the two schedule packets of sensor_week_schedule. Not the handler's own monitor, which
-    // updateState() takes for every report from the thermostat
-    private final Object commandLock = new Object();
-
+    // Live commands (MQTT thread) and replayed ones (command-replay thread) never interleave:
+    // CommandMediator, the only caller, serializes them per thermostat
     public void handleCommand(String sensorId, String payload) {
-        synchronized (commandLock) {
-            handleCommandLocked(sensorId, payload);
-        }
-    }
-
-    private void handleCommandLocked(String sensorId, String payload) {
 
         ChannelUID ch = new ChannelUID(new ThingUID("cmd", "danfoss", "devismart"), sensorId);
 

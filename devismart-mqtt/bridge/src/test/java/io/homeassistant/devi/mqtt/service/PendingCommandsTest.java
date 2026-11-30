@@ -111,6 +111,14 @@ class PendingCommandsTest {
     }
 
     @Test
+    void anExpiredCommandIsNotPending() {
+        pending.add(command("1", "select_control_mode", "MANUAL"));
+        now.addAndGet(MAX_AGE_MS + 1);
+
+        assertFalse(pending.has("1", "select_control_mode"));
+    }
+
+    @Test
     void maxAgeZeroDisablesTheReplay() {
         PendingCommands disabled = new PendingCommands(0, now::get);
         disabled.add(command("1", "set_temperature_target", "20"));

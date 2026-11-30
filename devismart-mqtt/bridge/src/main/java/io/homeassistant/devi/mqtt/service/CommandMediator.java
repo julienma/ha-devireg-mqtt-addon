@@ -29,9 +29,11 @@ public class CommandMediator implements Mediator {
         thread.setDaemon(true);
         return thread;
     });
-    // Held while replay() takes and sends postponed commands, and while a live command supersedes
-    // them: a replayed command is never sent after a newer live one for the same setting
-    private final Object replayLock = new Object();
+    // One per thermostat, held while replay() takes and sends postponed commands, and while a live
+    // command supersedes them: a replayed command is never sent after a newer live one for the
+    // same setting, and live and replayed commands never interleave (e.g. the two schedule
+    // packets of sensor_week_schedule). Per thermostat: a slow send to one never holds up the others
+    private final Map<String, Object> deviceLocks = new ConcurrentHashMap<>();
 
     /** Commands for a disconnected thermostat are replayed on reconnection if younger than this (0: never). */
     public CommandMediator(long replayMaxAgeMinutes) {
@@ -73,9 +75,9 @@ public class CommandMediator implements Mediator {
             }
             // A postponed command for the same setting must not overwrite this one later, including
             // one replay() has already taken: wait for it to be sent first
-            synchronized (replayLock) {
+            synchronized (lockFor(inputCommand.deviceId)) {
                 pendingCommands.remove(inputCommand.deviceId, inputCommand.sensorName);
-                send(handler, inputCommand);
+                handler.handleCommand(inputCommand.sensorName, inputCommand.payload);
             }
         } else {
             // Unknown serial number, or a thermostat not started yet (they start 5 s apart)
@@ -93,7 +95,7 @@ public class CommandMediator implements Mediator {
         // set_temperature_target applies to the setpoint of the current mode: if the mode is about to
         // change, it stays pending until the next replay, once the thermostat has reported the new
         // mode (a live command still supersedes it meanwhile)
-        synchronized (replayLock) {
+        synchronized (lockFor(deviceId)) {
             boolean modeChanges = pendingCommands.has(deviceId, CHANNEL_CONTROL_MODE);
             List<InputCommand> commands = pendingCommands.take(deviceId, expired,
                     command -> modeChanges && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName));
@@ -104,7 +106,7 @@ public class CommandMediator implements Mediator {
                 logger.info("Sending command {}={} postponed while thermostat {} was disconnected",
                         command.sensorName, command.payload, deviceId);
                 try {
-                    send(handler, command);
+                    handler.handleCommand(command.sensorName, command.payload);
                 } catch (RuntimeException e) {
                     logger.warn("Postponed command {}={} for thermostat {} failed: {}", command.sensorName,
                             command.payload, deviceId, e.toString());
@@ -118,7 +120,7 @@ public class CommandMediator implements Mediator {
         }
     }
 
-    private static void send(DeviRegHandler handler, InputCommand command) {
-        handler.handleCommand(command.sensorName, command.payload);
+    private Object lockFor(String deviceId) {
+        return deviceLocks.computeIfAbsent(deviceId, id -> new Object());
     }
 }
