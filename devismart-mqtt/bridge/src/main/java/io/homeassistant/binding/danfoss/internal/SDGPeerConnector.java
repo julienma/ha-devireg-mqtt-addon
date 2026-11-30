@@ -10,18 +10,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import javax.measure.quantity.Temperature;
-
-import org.eclipse.jdt.annotation.NonNull;
-import org.eclipse.jdt.annotation.Nullable;
 import io.homeassistant.binding.danfoss.internal.protocol.Dominion;
-import org.openhab.core.library.types.DecimalType;
-import org.openhab.core.library.types.QuantityType;
-import org.openhab.core.library.unit.SIUnits;
-import org.openhab.core.thing.ThingStatus;
-import org.openhab.core.thing.ThingStatusDetail;
-import org.openhab.core.types.Command;
-import org.openhab.core.types.RefreshType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,7 +18,8 @@ import io.github.sonic_amiga.opensdg.java.Connection;
 import io.github.sonic_amiga.opensdg.java.GridConnection;
 import io.github.sonic_amiga.opensdg.java.SDG;
 
-public class SDGPeerConnector {
+/** The link to one thermostat through the Danfoss grid, reconnecting with backoff. */
+public class SDGPeerConnector implements Thermostat.Link {
 
     // Reconnection backoff: 10 s, doubled after each failure up to 5 min, reset once connected.
     // A fixed 10 s retry on every thermostat hammered the grid from a single public IP.
@@ -43,9 +33,10 @@ public class SDGPeerConnector {
     private Logger logger = LoggerFactory.getLogger(SDGPeerConnector.class);
     private byte[] peerId;
     private DeviSmartConnection connection;
-    private @Nullable Future<?> reconnectReq;
-    private @Nullable Future<?> watchdog;
-    private long lastPacket = 0;
+    private Future<?> reconnectReq;
+    private Future<?> watchdog;
+    // Written by opensdg's I/O thread, read by the watchdog
+    private volatile long lastPacket = 0;
 
     SDGPeerConnector(ISDGPeerHandler handler, ScheduledExecutorService scheduler) {
         this.thingHandler = handler;
@@ -59,7 +50,7 @@ public class SDGPeerConnector {
 
         peerId = SDGUtils.ParseKey(peerIdStr);
         if (peerId == null) {
-            thingHandler.reportStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
+            thingHandler.reportStatus(PeerStatus.OFFLINE, PeerStatus.Detail.CONFIGURATION_ERROR,
                     "Peer ID is not set");
             return;
         }
@@ -67,32 +58,41 @@ public class SDGPeerConnector {
         // set the thing status to UNKNOWN temporarily and let the background task decide for the real status.
         // the framework is then able to reuse the resources from the thing handler initialization.
         // we set this upfront to reliably check status updates in unit tests.
-        reportStatus(ThingStatus.UNKNOWN);
+        reportStatus(PeerStatus.UNKNOWN);
 
         connection = new DeviSmartConnection(this);
 
+        // An exception would cancel every later run silently: the watchdog must never throw
         watchdog = scheduler.scheduleAtFixedRate(() -> {
-            if (connection == null || connection.getState() != Connection.State.CONNECTED) {
-                return;
-            }
-            if (System.currentTimeMillis() - lastPacket > 30000) {
-                logger.warn("Device is inactive during 30 seconds, reconnecting");
-                thingHandler.reportStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Communication timeout");
-                singleThread.execute(() -> {
-                    if (connection == null) {
-                        return; // We are being disposed
-                    }
-                    connection.close();
-                    scheduleReconnect();
-                });
-            } else if (System.currentTimeMillis() - lastPacket > 15000) {
-                logger.warn("Device is inactive during 15 seconds, sending PING");
-                thingHandler.ping();
+            try {
+                watch();
+            } catch (RuntimeException e) {
+                logger.error("Watchdog of peer {} failed", SDG.bin2hex(peerId), e);
             }
         }, 10, 10, TimeUnit.SECONDS);
 
         connect();
+    }
+
+    private void watch() {
+        if (connection == null || connection.getState() != Connection.State.CONNECTED) {
+            return;
+        }
+        if (System.currentTimeMillis() - lastPacket > 30000) {
+            logger.warn("Device is inactive during 30 seconds, reconnecting");
+            thingHandler.reportStatus(PeerStatus.OFFLINE, PeerStatus.Detail.COMMUNICATION_ERROR,
+                    "Communication timeout");
+            singleThread.execute(() -> {
+                if (connection == null) {
+                    return; // We are being disposed
+                }
+                connection.close();
+                scheduleReconnect();
+            });
+        } else if (System.currentTimeMillis() - lastPacket > 15000) {
+            logger.warn("Device is inactive during 15 seconds, sending PING");
+            thingHandler.ping();
+        }
     }
 
     public void dispose() {
@@ -154,6 +154,9 @@ public class SDGPeerConnector {
             synchronized (this) {
                 reconnectDelayMs = RECONNECT_DELAY_MIN_MS;
             }
+            // Otherwise the watchdog measures inactivity from before the connection (0 at first)
+            // and drops it at its next tick if no packet has arrived yet
+            lastPacket = System.currentTimeMillis();
             connection.asyncReceive();
             setOnlineStatus();
         });
@@ -163,7 +166,7 @@ public class SDGPeerConnector {
         logger.info("Connection established");
 
         if (connection != null) {
-            reportStatus(ThingStatus.ONLINE);
+            reportStatus(PeerStatus.ONLINE);
         }
     }
 
@@ -184,7 +187,7 @@ public class SDGPeerConnector {
         logger.warn("Device went offline: {}", reason);
 
         if (connection != null) {
-            thingHandler.reportStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, reason);
+            thingHandler.reportStatus(PeerStatus.OFFLINE, PeerStatus.Detail.COMMUNICATION_ERROR, reason);
             scheduleReconnect();
         }
     }
@@ -204,21 +207,21 @@ public class SDGPeerConnector {
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, RECONNECT_DELAY_MAX_MS);
     }
 
+    @Override
     public boolean isConnected() {
         DeviSmartConnection conn = connection;
         return conn != null && conn.getState() == Connection.State.CONNECTED;
     }
 
-    public void Send(byte[] data) {
+    @Override
+    public void send(byte[] data) {
         // Cache "connection" in order to avoid possible race condition
         // with dispose() zeroing it between test and usage
         DeviSmartConnection conn = connection;
 
         if (conn == null || conn.getState() != Connection.State.CONNECTED) {
-            // Avoid "Failed to send data" warning if the connection hasn't been
-            // connected yet. This may happen as OpenHAB sends REFRESH request for
-            // every item right after the Thing has been initialized; it doesn't wait
-            // for the Thing to go online.
+            // Not connected: Thermostat only sends while connected, so this is a race with a
+            // disconnection; nothing to do
             return;
         }
 
@@ -229,42 +232,12 @@ public class SDGPeerConnector {
         }
     }
 
-    public void SendPacket(Dominion.Packet pkt) {
-        Send(pkt.getBuffer());
-    }
-
     public void handlePacket(Dominion.Packet pkt) {
         lastPacket = System.currentTimeMillis();
         thingHandler.handlePacket(pkt);
     }
 
-    public void setTemperature(int msgClass, int msgCode, Command command) {
-        double newTemperature;
-
-        if (command instanceof DecimalType) {
-            newTemperature = ((DecimalType) command).doubleValue();
-        } else if (command instanceof QuantityType) {
-            @SuppressWarnings("unchecked")
-            QuantityType<Temperature> celsius = ((QuantityType<Temperature>) command).toUnit(SIUnits.CELSIUS);
-            if (celsius == null) {
-                return;
-            }
-            newTemperature = celsius.doubleValue();
-        } else {
-            sendRefresh(msgClass, msgCode, command);
-            return;
-        }
-
-        SendPacket(new Dominion.Packet(msgClass, msgCode, newTemperature));
-    }
-
-    public void sendRefresh(int msgClass, int msgCode, Command command) {
-        if (command instanceof RefreshType) {
-            SendPacket(new Dominion.Packet(msgClass, msgCode));
-        }
-    }
-
-    private void reportStatus(@NonNull ThingStatus status) {
-        thingHandler.reportStatus(status, ThingStatusDetail.NONE, null);
+    private void reportStatus(PeerStatus status) {
+        thingHandler.reportStatus(status, PeerStatus.Detail.NONE, null);
     }
 }

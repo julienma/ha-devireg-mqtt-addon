@@ -5,7 +5,7 @@
         </encoder>
     </appender>
 
-    <!-- LOG_LEVEL is set by entrypoint.sh from the add-on's log_level option -->
+    <!-- LOG_LEVEL is set by the s6 run script (rootfs/etc/s6-overlay/s6-rc.d/devismart/run) from the add-on's log_level option -->
     <root level="${LOG_LEVEL:-INFO}">
         <appender-ref ref="STDOUT" />
     </root>

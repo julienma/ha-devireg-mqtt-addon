@@ -1,0 +1,77 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# The bridge. s6 restarts it whenever it exits (see finish).
+# ==============================================================================
+
+# Add-on option $1, or $2 when unset. Read from the file the Supervisor writes (bashio::config
+# asks the Supervisor API instead)
+option() {
+    jq -r --arg key "${1}" --arg default "${2}" '.[$key] // $default | tostring' /data/options.json 2>/dev/null \
+        || echo "${2}"
+}
+
+templates=/app/auto-discovery-templates
+if bashio::fs.directory_exists /config/auto-discovery-templates; then
+    bashio::log.info "Using the custom templates in /config/auto-discovery-templates"
+    templates=/config/auto-discovery-templates
+fi
+
+# Fetched on each start: credentials provided by Home Assistant change when the Mosquitto add-on
+# is reinstalled (the bridge exits when the broker refuses them)
+if bashio::fs.file_exists /config/mqtt_config.json; then
+    bashio::log.info "Using /config/mqtt_config.json, the MQTT add-on options are ignored"
+    mqtt_config=/config/mqtt_config.json
+elif [[ -n "$(option user '')" ]] || [[ "$(option host core-mosquitto)" != "core-mosquitto" ]]; then
+    bashio::log.info "Using the MQTT broker from the add-on options"
+    mqtt_config=/data/options.json
+elif bashio::services.available mqtt; then
+    bashio::log.info "Using the MQTT broker provided by Home Assistant"
+    mqtt_config=/tmp/mqtt_config.json
+    (umask 077 && jq -n \
+        --arg host "$(bashio::services mqtt host)" \
+        --arg port "$(bashio::services mqtt port)" \
+        --arg user "$(bashio::services mqtt username)" \
+        --arg password "$(bashio::services mqtt password)" \
+        '{host: $host, port: $port, user: $user, password: $password}' > "${mqtt_config}")
+else
+    bashio::log.warning "No MQTT user set and no broker provided by Home Assistant, using the add-on options"
+    mqtt_config=/data/options.json
+fi
+
+case "$(option log_level info)" in
+    trace) log_level=TRACE ;;
+    debug) log_level=DEBUG ;;
+    warning) log_level=WARN ;;
+    error|fatal) log_level=ERROR ;;
+    *) log_level=INFO ;;
+esac
+
+# The pairing tool saves the identity first, then the serial numbers: wait until it is done
+# (/tmp/devismart-pairing exists while it runs)
+paired() {
+    if bashio::fs.file_exists /tmp/devismart-pairing \
+        && kill -0 "$(cat /tmp/devismart-pairing 2>/dev/null)" 2>/dev/null; then
+        return 1 # Pairing in progress; a marker left by a killed tool holds a dead PID
+    fi
+    bashio::fs.file_exists /config/devi_config.json
+}
+if ! paired; then
+    bashio::log.warning "devi_config.json not found or pairing in progress: waiting for the thermostats to be paired (see the documentation)"
+    while ! paired; do
+        sleep 5
+    done
+fi
+
+if bashio::fs.file_exists /tmp/devismart-failed; then
+    bashio::log.info "Restarting the bridge in 30 s"
+    sleep 30
+fi
+
+# Small fixed heap: the JVM default is a quarter of the host's RAM
+exec java -Xmx256m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -DLOG_LEVEL="${log_level}" \
+    -cp /app/ha-devi-mqtt.jar io.homeassistant.devi.mqtt.service.ConsoleRunner \
+    --auto-discovery-templates "${templates}" \
+    --mqtt-config "${mqtt_config}" \
+    --devi-config /config/devi_config.json \
+    --command-replay-minutes "$(option command_replay_minutes 10)"

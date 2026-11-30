@@ -6,7 +6,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.TimeZone;
 
-import  jakarta.xml.bind.DatatypeConverter;
+import java.util.HexFormat;
 
 public class Dominion {
 
@@ -220,7 +220,7 @@ public class Dominion {
             position(0);
             m_Buffer.get(data, 0, length);
             return String.format("%3d %5d %3d %s", getMsgClass(), getMsgCode(), length,
-                    DatatypeConverter.printHexBinary(data));
+                    HexFormat.of().withUpperCase().formatHex(data));
         }
     }
 

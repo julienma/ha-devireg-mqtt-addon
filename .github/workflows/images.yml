@@ -40,6 +40,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: amd64
@@ -82,15 +83,16 @@ jobs:
       - uses: docker/setup-buildx-action@v4
         if: steps.published.outputs.skip != 'true'
 
-      - uses: docker/build-push-action@v7
+      - name: Build
+        uses: docker/build-push-action@v7
         if: steps.published.outputs.skip != 'true'
         with:
           context: devismart-mqtt
-          push: ${{ env.PUBLISH == 'true' }}
-          load: ${{ env.PUBLISH != 'true' }} # for the size check below
+          load: true # For the checks below; pushed afterwards
           build-args: |
             BUILD_FROM=${{ steps.meta.outputs.base }}
             BUILD_ARCH=${{ matrix.arch }}
+            BUILD_VERSION=${{ steps.meta.outputs.version }}
           tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
           labels: |
             io.hass.type=addon
@@ -102,7 +104,54 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
       - name: Image size
-        if: env.PUBLISH != 'true'
+        if: steps.published.outputs.skip != 'true'
         run: |
           size=$(docker image inspect "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}" --format '{{.Size}}')
           echo "${{ matrix.arch }}: $((size / 1024 / 1024)) MB" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The image as the Supervisor runs it (s6, bashio), against a real broker: the bridge must
+      # come online and publish the discovery and the state of a (misconfigured, so offline)
+      # thermostat. No grid connection is attempted.
+      - name: Smoke test
+        if: steps.published.outputs.skip != 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p smoke/data smoke/config
+          echo '{"host": "broker", "port": 1883, "user": "smoke", "password": "", "log_level": "debug", "command_replay_minutes": 10}' > smoke/data/options.json
+          echo '{"privateKey": "0000000000000000000000000000000000000000000000000000000000000001", "userName": "smoke", "rooms": [{"name": "Smoke", "devicePeerID": "invalid", "serialNumber": "123"}]}' > smoke/config/devi_config.json
+          docker network create smoke
+          docker run -d --name broker --network smoke eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf
+          # Like the Supervisor: a Docker init unless config.yaml disables it (s6 needs PID 1)
+          init=--init
+          if grep -q '^init: false' devismart-mqtt/config.yaml; then init=; fi
+          docker run -d $init --name addon --network smoke -v "$PWD/smoke/data:/data" -v "$PWD/smoke/config:/config" "$IMAGE"
+          expect() {
+            for i in $(seq 30); do
+              value=$(docker exec broker mosquitto_sub -t "$1" -C 1 -W 2 2>/dev/null || true)
+              if [ -n "$value" ] && { [ -z "$2" ] || [ "$value" = "$2" ]; }; then
+                echo "$1: OK"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "$1: expected ${2:-a message}, got '$value'"
+            docker logs addon
+            return 1
+          }
+          expect devi/bridge/status online
+          expect homeassistant/device/devireg_123/config ""
+          expect devi/state/123/binary_sensor_device_connected OFF
+          expect devi/state/123/sensor_device_connected "OFFLINE;CONFIGURATION_ERROR;Peer ID is not set"
+          # The pairing tool runs in the image (Java modules, classes), offline
+          docker exec addon /config.sh --self-check
+          # The options were read: debug logging on, valid replay window
+          docker logs addon > addon.log 2>&1
+          tail -20 addon.log
+          grep -q "Message published to topic" addon.log
+          ! grep -q "Invalid --command-replay-minutes" addon.log
+
+      # The image just tested, not a rebuild
+      - name: Push
+        if: env.PUBLISH == 'true' && steps.published.outputs.skip != 'true'
+        run: docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}"

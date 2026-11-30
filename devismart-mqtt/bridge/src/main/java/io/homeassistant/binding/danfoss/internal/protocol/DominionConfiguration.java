@@ -1,6 +1,5 @@
 package io.homeassistant.binding.danfoss.internal.protocol;
 
-import org.eclipse.jdt.annotation.NonNull;
 
 public class DominionConfiguration {
     public static class Request {
@@ -8,7 +7,7 @@ public class DominionConfiguration {
         public String phonePublicKey;
         public boolean chunkedMessage;
 
-        public Request(String userName, @NonNull String peerId) {
+        public Request(String userName, String peerId) {
             phoneName = userName;
             phonePublicKey = peerId;
             // chunkedMessage is important because if the data is too long, it wouldn't fit into

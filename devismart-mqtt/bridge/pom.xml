@@ -12,6 +12,7 @@
 
   <repositories>
 
+    <!-- opensdg_java and jnacl are only published there -->
     <repository>
       <id>openhab-artifactory-release</id>
       <name>JFrog Artifactory Repository</name>
@@ -25,26 +26,6 @@
       </snapshots>
     </repository>
 
-    <!-- snapshots -->
-    <repository>
-      <id>openhab-artifactory-snapshot</id>
-      <name>JFrog Artifactory Repository</name>
-      <url>https://openhab.jfrog.io/openhab/libs-snapshot</url>
-      <releases>
-        <enabled>false</enabled>
-      </releases>
-      <snapshots>
-        <enabled>true</enabled>
-        <updatePolicy>always</updatePolicy>
-      </snapshots>
-    </repository>
-
-
-    <repository>
-      <id>eclipse</id>
-      <url>https://repo.eclipse.org/content/repositories/jdt/</url>
-    </repository>
-
     <repository>
       <id>central</id>
       <url>https://repo.maven.apache.org/maven2</url>
@@ -53,25 +34,6 @@
   </repositories>
 
   <dependencies>
-
-    <dependency>
-      <groupId>org.eclipse.jdt</groupId>
-      <artifactId>org.eclipse.jdt.annotation</artifactId>
-      <version>2.0.0</version>
-    </dependency>
-
-    <!-- openHAB Core for AbstractDiscoveryService -->
-    <dependency>
-      <groupId>org.openhab.core.bundles</groupId>
-      <artifactId>org.openhab.core.config.discovery</artifactId>
-      <version>3.2.0</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.openhab.core.bundles</groupId>
-      <artifactId>org.openhab.core.thing</artifactId>
-      <version>3.2.0</version>
-    </dependency>
 
     <dependency>
       <groupId>com.google.code.gson</groupId>
@@ -86,42 +48,23 @@
       <version>3.25.9</version>
     </dependency>
 
-    <dependency>
-      <groupId>tech.units</groupId>
-      <artifactId>indriya</artifactId>
-      <version>2.1.3</version>
-    </dependency>
-
-    <dependency>
-      <groupId>systems.uom</groupId>
-      <artifactId>systems-common</artifactId>
-      <version>2.1</version>
-    </dependency>
-
     <!-- https://mvnrepository.com/artifact/io.github.sonic-amiga/opensdg_java -->
     <dependency>
       <groupId>io.github.sonic-amiga</groupId>
       <artifactId>opensdg_java</artifactId>
       <version>1.0.0</version>
-    </dependency>
-
-
-    <dependency>
-      <groupId>org.osgi</groupId>
-      <artifactId>osgi.core</artifactId>
-      <version>6.0.0</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.osgi</groupId>
-      <artifactId>osgi.cmpn</artifactId>
-      <version>6.0.0</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.osgi</groupId>
-      <artifactId>osgi.annotation</artifactId>
-      <version>6.0.1</version>
+      <exclusions>
+        <!-- Compile-time annotations only -->
+        <exclusion>
+          <groupId>org.eclipse.jdt</groupId>
+          <artifactId>org.eclipse.jdt.annotation</artifactId>
+        </exclusion>
+        <!-- Logging goes to logback -->
+        <exclusion>
+          <groupId>org.slf4j</groupId>
+          <artifactId>slf4j-simple</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <!-- SLF4J API -->
@@ -129,18 +72,6 @@
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
       <version>2.0.17</version>
-    </dependency>
-
-    <dependency>
-      <groupId>javax.measure</groupId>
-      <artifactId>unit-api</artifactId>
-      <version>2.1.3</version>
-    </dependency>
-
-    <dependency>
-      <groupId>jakarta.xml.bind</groupId>
-      <artifactId>jakarta.xml.bind-api</artifactId>
-      <version>3.0.1</version>
     </dependency>
 
     <dependency>
@@ -159,12 +90,6 @@
       <groupId>org.eclipse.paho</groupId>
       <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
       <version>1.2.5</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.apache.commons</groupId>
-      <artifactId>commons-text</artifactId>
-      <version>1.10.0</version>
     </dependency>
 
     <!-- In-process MQTT broker for MQTTServiceTest -->
@@ -255,10 +180,7 @@
     </plugins>
   </build>
 
-
   <properties>
-    <!-- protobuf wants sun.misc as optional, OpenHAB doesn't export it -->
-    <bnd.importpackage>sun.misc;resolution:=optional</bnd.importpackage>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>

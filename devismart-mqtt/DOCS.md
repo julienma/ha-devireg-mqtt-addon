@@ -24,8 +24,8 @@ Onglet **Configuration** :
   dans HA quand leur thermostat est déconnecté (« Device connected » indique son état réel), alors
   que les capteurs passent indisponibles.
 
-Au premier démarrage, le journal affiche `devi_config.json not found` / `Running in waiting mode` :
-l'add-on attend d'être appairé, et démarre tout seul une fois l'appairage terminé.
+Au premier démarrage, le journal affiche `devi_config.json not found: waiting for the thermostats to
+be paired` : l'add-on attend d'être appairé, et démarre tout seul une fois l'appairage terminé.
 
 Si l'add-on Devismart MQTT d'origine est installé, l'arrêter : les deux publient sur les mêmes
 topics MQTT.
@@ -47,8 +47,23 @@ Avant d'appairer, supprimer dans l'app les accès partagés obsolètes : chaque 
    ```bash
    docker exec -it app_72ae8254_devismart-mqtt /config.sh
    ```
-3. Dans l'app : Réglages → Partager la maison, et saisir le code **sans les tirets**. Le premier
-   code échoue souvent : en régénérer un et recommencer. L'étape peut être longue.
+3. Dans l'app : Réglages → Partager la maison, et saisir le code (avec ou sans les tirets). Le
+   premier code échoue souvent : en régénérer un et recommencer (10 essais au plus). L'étape peut
+   être longue.
+4. L'identité du pont est enregistrée dans `devi_config.json` dès que l'app a envoyé la
+   configuration de la maison. L'outil interroge ensuite chaque thermostat pour son numéro de série,
+   3 minutes au plus. Si certains ne répondent pas, le fichier est enregistré sans eux : une fois
+   qu'ils sont joignables dans l'app, les ajouter avec
+   ```bash
+   docker exec -it app_72ae8254_devismart-mqtt /config.sh --verify
+   ```
+   puis redémarrer l'add-on. Pas besoin de nouvel OTP.
+
+`--verify` peut être relancé à tout moment : il vérifie que la clé correspond bien à l'identité
+appairée et que chaque thermostat répond avec le numéro de série enregistré (le pont en cours
+d'exécution, qui utilise la même identité, peut se reconnecter une fois pendant ce temps).
+`devi_config.json` n'est lisible que par root ; la version précédente est conservée dans
+`devi_config.json.bak`.
 
 ## 4. Sauvegarder l'identité — immédiatement
 
@@ -67,12 +82,15 @@ perdre oblige à ré-appairer, donc à réunir à nouveau tous les thermostats.
 
 Dans le journal :
 
-- `Config Exists!`, puis `Connected to broker` et `Subscribed to devi/command/# …` ;
+- `Starting Devismart MQTT 0.6.0-patched`, puis `Connected to broker …` et `Subscribed to devi/command/#` ;
 - `Successfully connected to Danfoss grid` ;
 - `Connection established` pour chaque thermostat ;
 - en cas d'échec : `Reconnecting to peer … in N s`, N augmentant de 10 à 300 s.
 
-Les thermostats apparaissent dans l'intégration MQTT. Un thermostat peut mettre quelques minutes
+Chaque thermostat apparaît comme un appareil de l'intégration MQTT, avec toutes ses entités
+(découverte par appareil : un seul message par thermostat). Les entités créées par les versions
+antérieures à 0.6.0 sont migrées au premier démarrage, en gardant leurs identifiants et leur
+historique (`Migrating N entities to device-based discovery` dans le journal). Un thermostat peut mettre quelques minutes
 à se connecter : certains ne restent joignables sur le cloud que par intermittence, l'add-on
 réessaie jusqu'à tomber dans une fenêtre, puis la connexion tient.
 
@@ -84,4 +102,5 @@ conteneur) et modifier les JSON :
 ```bash
 docker exec app_72ae8254_devismart-mqtt cp -r /app/auto-discovery-templates /config/
 ```
-Ils sont prioritaires sur ceux intégrés à l'add-on.
+Ils sont prioritaires sur ceux intégrés à l'add-on. Chaque fichier décrit une entité ; l'add-on
+les regroupe en un message de découverte par thermostat.

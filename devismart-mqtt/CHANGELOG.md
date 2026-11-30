@@ -1,4 +1,50 @@
 <!-- https://developers.home-assistant.io/docs/add-ons/presentation#keeping-a-changelog -->
+## 0.6.0-patched
+- Device-based MQTT discovery: one message per thermostat instead of one per entity (about 50).
+  Entities created by older versions are migrated on the first start, keeping their entity ids
+  and history. Custom templates keep working, grouped the same way
+- "Sensor cloud connected" removed: its value did not reflect the connection (some thermostats
+  send ON, OFF, OFF every ~7 s while their data keeps flowing). "Device connected" does
+- All states are retained on the broker: Home Assistant gets them back by itself when it restarts
+- MQTT publishing never holds up the thermostats: they record the last value of each topic, a
+  single thread publishes them
+- Commands sent while a thermostat is disconnected go out once it has reconnected and reported its
+  mode, the mode first, instead of after a fixed delay. A target temperature goes to the setpoint
+  of the mode it was sent in
+- The add-on exits (and restarts with fresh credentials) when the broker refuses them, also after
+  a reconnection
+- Smaller and simpler image: a Java runtime reduced to the modules used (jlink), no package
+  installed on top of the base image, the bridge runs as an s6 service (restarted after a crash)
+  and the options are read with bashio
+- The bridge core no longer emulates openHAB: 11 dependencies fewer, a jar half the size
+- A malformed thermostat peer ID only affects that thermostat
+- The image is tested against a real broker before being published
+- Robustness, after an adversarial review:
+  - Commands sent right after a reconnection are no longer held for up to 60 s; the mode is
+    requested from the thermostat on each connection
+  - A target temperature postponed while disconnected goes to the setpoint of the mode reported on
+    reconnection (the schedule may have moved on meanwhile); postponed commands keep their order
+  - A template Home Assistant would reject (no unique_id, unknown platform...) only loses its entity
+    instead of the whole device; default_entity_id gets its domain (new installs were getting
+    "unnamed_device" entity ids, also in 0.5.5)
+  - The migration is all or nothing (retried until it succeeds; the discovery is only published
+    then) and no longer relies on a fixed 2 s window
+  - Thermostats removed from devi_config.json are removed from Home Assistant (only when the whole
+    configuration could be read)
+  - An unexpected error in the MQTT threads restarts the add-on instead of leaving it frozen; failed
+    publishes are retried; the discovery is published again when Home Assistant restarts
+  - Thermostats start 2 s apart; switches accept 1/0/true/false again
+  - Requires Home Assistant 2025.10 or later
+- Pairing tool:
+  - The identity is saved as soon as the house configuration is received; the serial numbers are
+    collected within 3 minutes; thermostats that do not answer can be added later with
+    "/config.sh --verify" (no new OTP), which also checks the configuration
+  - A short or empty OTP, a dropped grid connection, an unanswered pairing or a closed input no
+    longer hang or crash it; at most 10 attempts
+  - devi_config.json is written atomically, readable by root only, the previous one kept as .bak;
+    the private key is no longer printed
+  - Exit status 0 when complete, 3 when some thermostats did not answer, 1 on failure
+
 ## 0.5.5-patched
 - Prebuilt images (ghcr.io/julienma/{arch}-addon-devismart-mqtt): installs and updates download the
   image instead of compiling the bridge on the Home Assistant host for 10 to 20 minutes
