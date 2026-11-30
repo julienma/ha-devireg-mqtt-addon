@@ -2,12 +2,15 @@
 ## 0.5.5-patched
 - Prebuilt images (ghcr.io/julienma/{arch}-addon-devismart-mqtt): installs and updates download the
   image instead of compiling the bridge on the Home Assistant host for 10 to 20 minutes
-- Entities become unavailable when the bridge stops (MQTT Last Will on devi/bridge/status) or when
-  their thermostat is disconnected, instead of showing stale values. Applies to custom templates too
+- Entities become unavailable when the bridge stops (MQTT Last Will on devi/bridge/status), and
+  sensors also when their thermostat is disconnected, instead of showing stale values. Entities
+  taking commands (climate, setpoints, mode, switches) stay available while the thermostat is
+  disconnected, so they can still be set (see below). Applies to custom templates too
 - Discovery and states are republished when Home Assistant restarts and after a broker reconnection:
   entities no longer stay unknown, and states produced while disconnected are no longer lost
 - A command sent to a disconnected thermostat is sent when it reconnects, if it is younger than the
-  new "command replay window" option (10 min by default, 0 to drop it as before)
+  new "command replay window" option (10 min by default, 0 to drop it as before). Useful with
+  thermostats that are only reachable on and off
 - MQTT broker and credentials are taken from Home Assistant when no MQTT user is set
 - The bridge restarts by itself after a fatal error or running out of memory (256 MB heap), and a
   broken room or template is skipped instead of stopping everything

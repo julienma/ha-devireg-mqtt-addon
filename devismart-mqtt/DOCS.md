@@ -20,6 +20,9 @@ Onglet **Configuration** :
 - **Délai de rejeu des commandes** (10 min par défaut) : une commande envoyée depuis HA pendant
   qu'un thermostat est déconnecté lui est transmise à sa reconnexion si elle a moins de ce délai,
   sinon elle est abandonnée (`Command … dropped` dans le journal). `0` désactive le rejeu.
+  C'est pourquoi le thermostat, les consignes, le mode et les interrupteurs restent disponibles
+  dans HA quand leur thermostat est déconnecté (« Device connected » indique son état réel), alors
+  que les capteurs passent indisponibles.
 
 Au premier démarrage, le journal affiche `devi_config.json not found` / `Running in waiting mode` :
 l'add-on attend d'être appairé, et démarre tout seul une fois l'appairage terminé.

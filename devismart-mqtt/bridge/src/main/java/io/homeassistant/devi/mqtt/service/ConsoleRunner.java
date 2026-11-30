@@ -271,8 +271,9 @@ public class ConsoleRunner {
 
         String stateTopic = config.has("state_topic") ? config.get("state_topic").getAsString()
                 : config.has("stat_t") ? config.get("stat_t").getAsString() : "";
-        if (!stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED)
-                && !stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED_STATUS)) {
+        boolean connectionSensor = stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED)
+                || stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED_STATUS);
+        if (!connectionSensor && !acceptsCommands(config)) {
             JsonObject thermostat = new JsonObject();
             thermostat.addProperty("topic", deviceConnectedTopic);
             thermostat.addProperty("payload_available", "ON");
@@ -282,6 +283,15 @@ public class ConsoleRunner {
         }
 
         config.add("availability", availability);
+    }
+
+    /**
+     * Entities taking commands (climate, setpoints, mode, switches) stay available while their
+     * thermostat is disconnected: Home Assistant does not send actions to unavailable entities, and
+     * CommandMediator postpones commands for a disconnected thermostat until it reconnects.
+     */
+    private static boolean acceptsCommands(JsonObject config) {
+        return config.keySet().stream().anyMatch(key -> key.endsWith("command_topic") || key.endsWith("cmd_t"));
     }
 
     private static void HandleThermostat(String devicePeerID, String userName, String privateKey, String deviceSN) {

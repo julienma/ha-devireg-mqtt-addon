@@ -31,7 +31,7 @@ class ConsoleRunnerTest {
     }
 
     @Test
-    void climateEntityWithoutStateTopicAlsoDependsOnTheThermostat() {
+    void readOnlyEntityWithoutStateTopicAlsoDependsOnTheThermostat() {
         JsonObject config = config("{\"current_temperature_topic\":\"devi/state/123/temperature_current\"}");
 
         ConsoleRunner.addAvailability(config, "123");
@@ -54,6 +54,7 @@ class ConsoleRunnerTest {
     @Test
     void oldClimateAvailabilityIsReplaced() {
         JsonObject config = config("{\"current_temperature_topic\":\"devi/state/123/temperature_current\","
+                + "\"temperature_command_topic\":\"devi/command/123/set_temperature_target\","
                 + "\"availability_topic\":\"devi/state/123/binary_sensor_device_connected\","
                 + "\"payload_available\":\"ON\",\"payload_not_available\":\"OFF\"}");
 
@@ -61,7 +62,26 @@ class ConsoleRunnerTest {
 
         assertFalse(config.has("availability_topic"));
         assertFalse(config.has("payload_available"));
-        assertEquals(2, config.getAsJsonArray("availability").size());
+        // Bridge only: the climate entity takes commands
+        assertEquals(1, config.getAsJsonArray("availability").size());
+    }
+
+    @Test
+    void entitiesTakingCommandsOnlyDependOnTheBridge() {
+        for (String json : new String[] {
+                "{\"state_topic\":\"devi/state/123/setpoint_comfort\",\"command_topic\":\"devi/command/123/setpoint_comfort\"}",
+                "{\"current_temperature_topic\":\"devi/state/123/temperature_current\","
+                        + "\"temperature_command_topic\":\"devi/command/123/set_temperature_target\"}",
+                "{\"stat_t\":\"devi/state/123/switch_screen_lock\",\"cmd_t\":\"devi/command/123/switch_screen_lock\"}" }) {
+            JsonObject config = config(json);
+
+            ConsoleRunner.addAvailability(config, "123");
+
+            assertEquals(1, config.getAsJsonArray("availability").size(), json);
+            assertEquals("devi/bridge/status",
+                    config.getAsJsonArray("availability").get(0).getAsJsonObject().get("topic").getAsString(), json);
+            assertFalse(config.has("availability_mode"), json);
+        }
     }
 
     @Test

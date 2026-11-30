@@ -16,9 +16,10 @@ et [OpenSDG](https://github.com/Sonic-Amiga/opensdg-java).
 - Toute erreur pendant la connexion déclenche une reconnexion, sans doublons.
 - Connexion MQTT : reconnexion gérée par Paho, abonnement aux commandes renouvelé après chaque
   reconnexion, plus de boucle infinie `Client is connected (32100)`.
-- Entités indisponibles quand le pont s'arrête ou qu'un thermostat est déconnecté, au lieu
-  d'afficher des valeurs figées ; découverte et états republiés au redémarrage de HA et à la
-  reconnexion MQTT.
+- Entités indisponibles quand le pont s'arrête, et capteurs aussi quand leur thermostat est
+  déconnecté, au lieu d'afficher des valeurs figées ; les entités pilotables (thermostat, consignes,
+  mode, interrupteurs) restent disponibles pour pouvoir les régler. Découverte et états republiés
+  au redémarrage de HA et à la reconnexion MQTT.
 - Commandes envoyées à un thermostat déconnecté rejouées à sa reconnexion (10 min max par défaut).
 - Identifiants MQTT fournis par HA si aucun utilisateur n'est configuré.
 - Redémarrage automatique du pont après une erreur fatale ; option de niveau de journalisation.
