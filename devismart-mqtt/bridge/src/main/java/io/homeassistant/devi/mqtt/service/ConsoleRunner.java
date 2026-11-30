@@ -247,6 +247,15 @@ public class ConsoleRunner {
      * availability are left alone.
      */
     static void addAvailability(JsonObject config, String deviceSN) {
+        String deviceConnectedTopic = MQTTService.stateTopic(deviceSN, CHANNEL_DEVICE_CONNECTED);
+        if (config.has("availability_topic")
+                && config.get("availability_topic").getAsString().equals(deviceConnectedTopic)) {
+            // The climate template up to 0.5.4, possibly copied as a custom template: replaced by
+            // the availability below, which also follows the bridge
+            config.remove("availability_topic");
+            config.remove("payload_available");
+            config.remove("payload_not_available");
+        }
         if (config.has("availability") || config.has("availability_topic")) {
             return;
         }
@@ -261,7 +270,7 @@ public class ConsoleRunner {
         if (!stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED)
                 && !stateTopic.endsWith("/" + CHANNEL_DEVICE_CONNECTED_STATUS)) {
             JsonObject thermostat = new JsonObject();
-            thermostat.addProperty("topic", MQTTService.stateTopic(deviceSN, CHANNEL_DEVICE_CONNECTED));
+            thermostat.addProperty("topic", deviceConnectedTopic);
             thermostat.addProperty("payload_available", "ON");
             thermostat.addProperty("payload_not_available", "OFF");
             availability.add(thermostat);

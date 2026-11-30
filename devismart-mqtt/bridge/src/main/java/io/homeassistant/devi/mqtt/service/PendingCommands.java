@@ -2,10 +2,12 @@ package io.homeassistant.devi.mqtt.service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import static io.homeassistant.binding.danfoss.internal.DanfossBindingConstants.CHANNEL_CONTROL_MODE;
 import static io.homeassistant.binding.danfoss.internal.DanfossBindingConstants.CHANNEL_THERMOSTAT_PRESET;
@@ -68,15 +70,39 @@ public class PendingCommands {
      * Removes the commands pending for {@code deviceId}: returns those still young enough, in
      * arrival order, and adds the others to {@code expired}.
      */
-    public synchronized List<InputCommand> take(String deviceId, List<InputCommand> expired) {
+    public List<InputCommand> take(String deviceId, List<InputCommand> expired) {
+        return take(deviceId, expired, command -> false);
+    }
+
+    /** Same as {@link #take(String, List)}, but leaves the young enough commands matching {@code keep} pending. */
+    public synchronized List<InputCommand> take(String deviceId, List<InputCommand> expired,
+            Predicate<InputCommand> keep) {
         List<InputCommand> replay = new ArrayList<>();
-        Map<String, Pending> pending = byDevice.remove(deviceId);
+        Map<String, Pending> pending = byDevice.get(deviceId);
         if (pending != null) {
             long now = clockMs.getAsLong();
-            for (Pending p : pending.values()) {
-                (now - p.receivedAtMs() <= maxAgeMs ? replay : expired).add(p.command());
+            Iterator<Pending> it = pending.values().iterator();
+            while (it.hasNext()) {
+                Pending p = it.next();
+                if (now - p.receivedAtMs() > maxAgeMs) {
+                    expired.add(p.command());
+                } else if (keep.test(p.command())) {
+                    continue;
+                } else {
+                    replay.add(p.command());
+                }
+                it.remove();
+            }
+            if (pending.isEmpty()) {
+                byDevice.remove(deviceId);
             }
         }
         return replay;
+    }
+
+    /** Whether a command for this setting is pending. */
+    public synchronized boolean has(String deviceId, String sensorName) {
+        Map<String, Pending> pending = byDevice.get(deviceId);
+        return pending != null && pending.containsKey(settingKey(sensorName));
     }
 }

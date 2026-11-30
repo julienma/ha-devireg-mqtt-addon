@@ -84,16 +84,16 @@ public class CommandMediator implements Mediator {
             return; // Disconnected again: kept for the next reconnection
         }
         List<InputCommand> expired = new ArrayList<>();
-        boolean modeSent = false;
-        for (InputCommand command : pendingCommands.take(deviceId, expired)) {
-            if (modeSent && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName)) {
-                // It applies to the setpoint of the current mode, known once the thermostat reports
-                // the mode just sent: postponed again (a live command still supersedes it)
-                pendingCommands.add(command);
-                replayScheduler.schedule(() -> replay(deviceId), REPLAY_DELAY_S, TimeUnit.SECONDS);
-                continue;
-            }
-            modeSent |= CHANNEL_CONTROL_MODE.equals(PendingCommands.settingKey(command.sensorName));
+        // set_temperature_target applies to the setpoint of the current mode: if the mode is about to
+        // change, it stays pending until the next replay, once the thermostat has reported the new
+        // mode (a live command still supersedes it meanwhile)
+        boolean modeChanges = pendingCommands.has(deviceId, CHANNEL_CONTROL_MODE);
+        List<InputCommand> commands = pendingCommands.take(deviceId, expired,
+                command -> modeChanges && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName));
+        if (modeChanges && pendingCommands.has(deviceId, CHANNEL_SET_TARGET_TEMP)) {
+            replayScheduler.schedule(() -> replay(deviceId), REPLAY_DELAY_S, TimeUnit.SECONDS);
+        }
+        for (InputCommand command : commands) {
             logger.info("Sending command {}={} postponed while thermostat {} was disconnected", command.sensorName,
                     command.payload, deviceId);
             try {
@@ -110,11 +110,7 @@ public class CommandMediator implements Mediator {
         }
     }
 
-    // Live commands (MQTT thread) and replayed ones (command-replay thread) must not interleave,
-    // e.g. the two schedule packets of sensor_week_schedule
     private static void send(DeviRegHandler handler, InputCommand command) {
-        synchronized (handler) {
-            handler.handleCommand(command.sensorName, command.payload);
-        }
+        handler.handleCommand(command.sensorName, command.payload);
     }
 }

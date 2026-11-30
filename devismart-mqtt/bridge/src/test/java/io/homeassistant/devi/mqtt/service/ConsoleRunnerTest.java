@@ -52,6 +52,19 @@ class ConsoleRunnerTest {
     }
 
     @Test
+    void oldClimateAvailabilityIsReplaced() {
+        JsonObject config = config("{\"current_temperature_topic\":\"devi/state/123/temperature_current\","
+                + "\"availability_topic\":\"devi/state/123/binary_sensor_device_connected\","
+                + "\"payload_available\":\"ON\",\"payload_not_available\":\"OFF\"}");
+
+        ConsoleRunner.addAvailability(config, "123");
+
+        assertFalse(config.has("availability_topic"));
+        assertFalse(config.has("payload_available"));
+        assertEquals(2, config.getAsJsonArray("availability").size());
+    }
+
+    @Test
     void customAvailabilityIsKept() {
         JsonObject config = config("{\"state_topic\":\"devi/state/123/temperature_room\",\"availability_topic\":\"x\"}");
 

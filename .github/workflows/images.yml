@@ -87,6 +87,7 @@ jobs:
         with:
           context: devismart-mqtt
           push: ${{ env.PUBLISH == 'true' }}
+          load: ${{ env.PUBLISH != 'true' }} # for the size check below
           build-args: |
             BUILD_FROM=${{ steps.meta.outputs.base }}
             BUILD_ARCH=${{ matrix.arch }}
@@ -99,3 +100,9 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+
+      - name: Image size
+        if: env.PUBLISH != 'true'
+        run: |
+          size=$(docker image inspect "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}" --format '{{.Size}}')
+          echo "${{ matrix.arch }}: $((size / 1024 / 1024)) MB" | tee -a "$GITHUB_STEP_SUMMARY"

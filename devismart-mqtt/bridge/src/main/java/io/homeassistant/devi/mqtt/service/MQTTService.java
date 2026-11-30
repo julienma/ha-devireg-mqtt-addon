@@ -23,6 +23,10 @@ public class MQTTService {
     /** Home Assistant's birth message: "online" each time Home Assistant starts. */
     private static final String HA_STATUS_TOPIC = "homeassistant/status";
 
+    // Home Assistant sets up discovered entities asynchronously: a non-retained state sent right
+    // after the discovery message would reach the broker before the entity subscribed to it
+    private static final long STATES_AFTER_DISCOVERY_DELAY_MS = 5_000;
+
     private static final Logger logger = LoggerFactory.getLogger(MQTTService.class);
 
     private String broker;
@@ -156,6 +160,14 @@ public class MQTTService {
         List<String> discoveryTopics = topics(discoveryMessages);
         for (String topic : discoveryTopics) {
             republish(discoveryMessages, topic);
+        }
+        if (!discoveryTopics.isEmpty()) {
+            try {
+                Thread.sleep(STATES_AFTER_DISCOVERY_DELAY_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt(); // close(): shutting down
+                return;
+            }
         }
         List<String> stateTopics = topics(stateMessages);
         for (String topic : stateTopics) {

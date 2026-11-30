@@ -12,8 +12,8 @@ est donné par `docker ps --format '{{.Names}}' | grep devismart`.
 
 Onglet **Configuration** :
 
-- **MQTT** : laisser l'utilisateur vide pour utiliser automatiquement le broker Mosquitto de HA
-  et les identifiants qu'il fournit (`Using the MQTT broker provided by Home Assistant` dans le
+- **MQTT** : laisser l'utilisateur vide (et l'hôte à `core-mosquitto`) pour utiliser
+  automatiquement le broker Mosquitto de HA et les identifiants qu'il fournit (`Using the MQTT broker provided by Home Assistant` dans le
   journal). Sinon renseigner hôte (`core-mosquitto` pour l'add-on Mosquitto), port, utilisateur
   et mot de passe.
 - **Niveau de journalisation** : `debug` affiche chaque message publié sur MQTT.

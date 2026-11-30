@@ -86,7 +86,18 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
         return connHandler.isConnected();
     }
 
+    // Live commands (MQTT thread) and replayed ones (command-replay thread) must not interleave,
+    // e.g. the two schedule packets of sensor_week_schedule. Not the handler's own monitor, which
+    // updateState() takes for every report from the thermostat
+    private final Object commandLock = new Object();
+
     public void handleCommand(String sensorId, String payload) {
+        synchronized (commandLock) {
+            handleCommandLocked(sensorId, payload);
+        }
+    }
+
+    private void handleCommandLocked(String sensorId, String payload) {
 
         ChannelUID ch = new ChannelUID(new ThingUID("cmd", "danfoss", "devismart"), sensorId);
 

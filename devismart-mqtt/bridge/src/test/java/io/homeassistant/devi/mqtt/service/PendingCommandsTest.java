@@ -83,6 +83,34 @@ class PendingCommandsTest {
     }
 
     @Test
+    void keptCommandsStayPendingWithTheirAge() {
+        pending.add(command("1", "select_control_mode", "MANUAL"));
+        pending.add(command("1", "set_temperature_target", "22"));
+
+        List<InputCommand> replay = pending.take("1", expired, c -> c.sensorName.equals("set_temperature_target"));
+
+        assertEquals(List.of("select_control_mode=MANUAL"), payloads(replay));
+        assertTrue(pending.has("1", "set_temperature_target"));
+        assertFalse(pending.has("1", "select_control_mode"));
+
+        now.addAndGet(MAX_AGE_MS + 1);
+        assertTrue(pending.take("1", expired).isEmpty());
+        assertEquals(List.of("set_temperature_target=22"), payloads(expired));
+    }
+
+    @Test
+    void aLiveCommandSupersedesAKeptOne() {
+        pending.add(command("1", "select_control_mode", "MANUAL"));
+        pending.add(command("1", "set_temperature_target", "19"));
+        pending.take("1", expired, c -> c.sensorName.equals("set_temperature_target"));
+
+        pending.remove("1", "set_temperature_target"); // set_temperature_target=22 sent live
+
+        assertTrue(pending.take("1", expired).isEmpty());
+        assertTrue(expired.isEmpty());
+    }
+
+    @Test
     void maxAgeZeroDisablesTheReplay() {
         PendingCommands disabled = new PendingCommands(0, now::get);
         disabled.add(command("1", "set_temperature_target", "20"));
