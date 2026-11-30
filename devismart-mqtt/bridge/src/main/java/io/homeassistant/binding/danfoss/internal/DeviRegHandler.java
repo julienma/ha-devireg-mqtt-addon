@@ -54,8 +54,8 @@ public class DeviRegHandler extends BaseThingHandler implements ISDGPeerHandler 
 
     private final Logger logger = LoggerFactory.getLogger(DeviRegHandler.class);
     private SDGPeerConnector connHandler = new SDGPeerConnector(this, scheduler);
-    private byte currentMode = -1;
-    // Written by the thermostat's receive thread, read by the MQTT and command-replay threads
+    // Both written by the thermostat's receive thread, read by the MQTT and command-replay threads
+    private volatile byte currentMode = -1;
     private volatile String currentSetpointCh = "";
 	private double currentTargetTemp = 0;
 	private byte current_regulation_type = 1; // floor

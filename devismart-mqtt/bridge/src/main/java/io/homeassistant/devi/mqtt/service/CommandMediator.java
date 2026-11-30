@@ -92,14 +92,21 @@ public class CommandMediator implements Mediator {
             return; // Disconnected again: kept for the next reconnection
         }
         List<InputCommand> expired = new ArrayList<>();
-        // set_temperature_target applies to the setpoint of the current mode: if the mode is about to
+        // set_temperature_target applies to the setpoint of the current mode: sent after a mode
         // change, it stays pending until the next replay, once the thermostat has reported the new
-        // mode (a live command still supersedes it meanwhile)
+        // mode (a live command still supersedes it meanwhile). Sent before the mode change, it goes
+        // out first, to the setpoint of the mode it was meant for
         synchronized (lockFor(deviceId)) {
-            boolean modeChanges = pendingCommands.has(deviceId, CHANNEL_CONTROL_MODE);
-            List<InputCommand> commands = pendingCommands.take(deviceId, expired,
-                    command -> modeChanges && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName));
-            if (modeChanges && pendingCommands.has(deviceId, CHANNEL_SET_TARGET_TEMP)) {
+            // take() tests the commands in arrival order
+            boolean[] modeChangeSeen = { false };
+            List<InputCommand> commands = pendingCommands.take(deviceId, expired, command -> {
+                if (CHANNEL_CONTROL_MODE.equals(PendingCommands.settingKey(command.sensorName))) {
+                    modeChangeSeen[0] = true;
+                    return false;
+                }
+                return modeChangeSeen[0] && CHANNEL_SET_TARGET_TEMP.equals(command.sensorName);
+            });
+            if (modeChangeSeen[0] && pendingCommands.has(deviceId, CHANNEL_SET_TARGET_TEMP)) {
                 replayScheduler.schedule(() -> replay(deviceId), REPLAY_DELAY_S, TimeUnit.SECONDS);
             }
             for (InputCommand command : commands) {

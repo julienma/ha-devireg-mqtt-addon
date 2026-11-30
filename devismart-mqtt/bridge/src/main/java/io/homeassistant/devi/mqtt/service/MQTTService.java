@@ -98,6 +98,9 @@ public class MQTTService {
             // A connection the broker stopped answering is noticed after about two keepalives:
             // ~1 min instead of ~2 min with the default 60 s, while tolerating a busy host
             options.setKeepAliveInterval(30);
+            // Same as the client's time to wait (10 s): a slower connect then fails cleanly instead of
+            // the next attempt hitting "connect already in progress"
+            options.setConnectionTimeout(10);
             // Published by the broker if the bridge disappears without disconnecting
             options.setWill(STATUS_TOPIC, STATUS_OFFLINE.getBytes(StandardCharsets.UTF_8), 1, true);
 

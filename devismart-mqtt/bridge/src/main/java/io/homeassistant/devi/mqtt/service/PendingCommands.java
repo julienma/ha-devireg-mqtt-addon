@@ -74,7 +74,10 @@ public class PendingCommands {
         return take(deviceId, expired, command -> false);
     }
 
-    /** Same as {@link #take(String, List)}, but leaves the young enough commands matching {@code keep} pending. */
+    /**
+     * Same as {@link #take(String, List)}, but leaves the young enough commands matching {@code keep}
+     * pending. {@code keep} is tested once per young enough command, in arrival order.
+     */
     public synchronized List<InputCommand> take(String deviceId, List<InputCommand> expired,
             Predicate<InputCommand> keep) {
         List<InputCommand> replay = new ArrayList<>();

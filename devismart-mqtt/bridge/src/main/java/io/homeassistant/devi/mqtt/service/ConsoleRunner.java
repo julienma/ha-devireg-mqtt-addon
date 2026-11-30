@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -126,7 +127,13 @@ public class ConsoleRunner {
                 valuesMap.put("deviceSN", deviceSN);
                 valuesMap.put("deviceNumber", String.valueOf(deviceNumber++));
 
-                readAndProcessTemplates(autoDiscoveryTemplatesPath, valuesMap);
+                // Unreadable templates only lose the entities: the thermostat still takes commands
+                try {
+                    readAndProcessTemplates(autoDiscoveryTemplatesPath, valuesMap);
+                } catch (IOException | UncheckedIOException e) {
+                    logger.error("Failed to read the auto-discovery templates in {}: {}", autoDiscoveryTemplatesPath,
+                            e.toString());
+                }
 
                 HandleThermostat(devicePeerID, userName, privateKey, deviceSN);
             } catch (RuntimeException e) {
