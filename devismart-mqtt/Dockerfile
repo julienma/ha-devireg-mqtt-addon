@@ -36,12 +36,9 @@ ARG JAVA_VERSION=21
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-        locales \
-        locales-all \
         curl \
         jq \
-        openjdk-${JAVA_VERSION}-jre-headless \
-        zip && \
+        openjdk-${JAVA_VERSION}-jre-headless && \
     c_rehash && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*

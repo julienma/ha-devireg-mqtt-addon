@@ -12,6 +12,7 @@
 - The bridge restarts by itself after a fatal error or running out of memory (256 MB heap), and a
   broken room or template is skipped instead of stopping everything
 - New "log level" option; each published message is only logged at debug
+- Smaller image: the unused locales, locales-all, zip and Python packages are no longer installed
 - Waiting mode: no more web server on port 8000, the bridge starts once the thermostats are paired
 - Retained commands are ignored (they were replayed on every reconnection)
 - protobuf-java 3.25.9 (CVE-2024-7254), logback 1.5.38 (CVE-2024-12798, CVE-2024-12801,
