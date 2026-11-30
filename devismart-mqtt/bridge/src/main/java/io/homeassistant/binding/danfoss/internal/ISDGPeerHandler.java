@@ -1,15 +1,13 @@
 package io.homeassistant.binding.danfoss.internal;
 
-import org.eclipse.jdt.annotation.NonNull;
 import io.homeassistant.binding.danfoss.internal.protocol.Dominion;
-import org.openhab.core.thing.ThingStatus;
-import org.openhab.core.thing.ThingStatusDetail;
 
+/** Called by {@link SDGPeerConnector}, from opensdg's I/O threads as well as its own. */
 public interface ISDGPeerHandler {
 
-    public void reportStatus(@NonNull ThingStatus status, @NonNull ThingStatusDetail statusDetail, String description);
+    void reportStatus(PeerStatus status, PeerStatus.Detail detail, String description);
 
-    public void handlePacket(Dominion.@NonNull Packet pkt);
+    void handlePacket(Dominion.Packet pkt);
 
-    public void ping();
+    void ping();
 }

@@ -20,7 +20,7 @@ public class GridConnectionKeeper {
     public synchronized static GridConnection getConnection()
             throws IOException, InterruptedException, ExecutionException, TimeoutException {
         if (privateKey == null) {
-            privateKey = DanfossBindingConfig.get().privateKey;
+            throw new IOException("No private key set");
         }
         if (g_Conn == null) {
             // Let opensdg use its own dedicated "SDG ping thread". The grid drops clients that

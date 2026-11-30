@@ -2,13 +2,18 @@ package io.homeassistant.devi.mqtt.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-class ConsoleRunnerTest {
+class DeviceDiscoveryTest {
 
     private static JsonObject config(String json) {
         return JsonParser.parseString(json).getAsJsonObject();
@@ -18,7 +23,7 @@ class ConsoleRunnerTest {
     void entitiesDependOnTheBridgeAndTheThermostat() {
         JsonObject config = config("{\"state_topic\":\"devi/state/123/temperature_room\"}");
 
-        ConsoleRunner.addAvailability(config, "123");
+        DeviceDiscovery.addAvailability(config, "123");
 
         JsonArray availability = config.getAsJsonArray("availability");
         assertEquals(2, availability.size());
@@ -34,7 +39,7 @@ class ConsoleRunnerTest {
     void readOnlyEntityWithoutStateTopicAlsoDependsOnTheThermostat() {
         JsonObject config = config("{\"current_temperature_topic\":\"devi/state/123/temperature_current\"}");
 
-        ConsoleRunner.addAvailability(config, "123");
+        DeviceDiscovery.addAvailability(config, "123");
 
         assertEquals(2, config.getAsJsonArray("availability").size());
     }
@@ -44,7 +49,7 @@ class ConsoleRunnerTest {
         for (String sensor : new String[] { "binary_sensor_device_connected", "sensor_device_connected" }) {
             JsonObject config = config("{\"state_topic\":\"devi/state/123/" + sensor + "\"}");
 
-            ConsoleRunner.addAvailability(config, "123");
+            DeviceDiscovery.addAvailability(config, "123");
 
             assertEquals(1, config.getAsJsonArray("availability").size(), sensor);
             assertFalse(config.has("availability_mode"), sensor);
@@ -58,7 +63,7 @@ class ConsoleRunnerTest {
                 + "\"availability_topic\":\"devi/state/123/binary_sensor_device_connected\","
                 + "\"payload_available\":\"ON\",\"payload_not_available\":\"OFF\"}");
 
-        ConsoleRunner.addAvailability(config, "123");
+        DeviceDiscovery.addAvailability(config, "123");
 
         assertFalse(config.has("availability_topic"));
         assertFalse(config.has("payload_available"));
@@ -75,7 +80,7 @@ class ConsoleRunnerTest {
                 "{\"stat_t\":\"devi/state/123/switch_screen_lock\",\"cmd_t\":\"devi/command/123/switch_screen_lock\"}" }) {
             JsonObject config = config(json);
 
-            ConsoleRunner.addAvailability(config, "123");
+            DeviceDiscovery.addAvailability(config, "123");
 
             assertEquals(1, config.getAsJsonArray("availability").size(), json);
             assertEquals("devi/bridge/status",
@@ -88,7 +93,7 @@ class ConsoleRunnerTest {
     void customAvailabilityIsKept() {
         JsonObject config = config("{\"state_topic\":\"devi/state/123/temperature_room\",\"availability_topic\":\"x\"}");
 
-        ConsoleRunner.addAvailability(config, "123");
+        DeviceDiscovery.addAvailability(config, "123");
 
         assertFalse(config.has("availability"));
     }
@@ -97,7 +102,7 @@ class ConsoleRunnerTest {
     void abbreviatedCustomAvailabilityIsKept() {
         JsonObject config = config("{\"stat_t\":\"devi/state/123/temperature_room\",\"avty_t\":\"x\"}");
 
-        ConsoleRunner.addAvailability(config, "123");
+        DeviceDiscovery.addAvailability(config, "123");
 
         assertFalse(config.has("availability"));
     }
@@ -106,8 +111,56 @@ class ConsoleRunnerTest {
     void abbreviatedConnectionSensorOnlyFollowsTheBridge() {
         JsonObject config = config("{\"stat_t\":\"devi/state/123/binary_sensor_device_connected\"}");
 
-        ConsoleRunner.addAvailability(config, "123");
+        DeviceDiscovery.addAvailability(config, "123");
 
         assertEquals(1, config.getAsJsonArray("availability").size());
+    }
+
+    @Test
+    void oneMessagePerThermostatFromTheBuiltInTemplates() throws Exception {
+        DeviceDiscovery discovery = new DeviceDiscovery(Path.of("auto-discovery-templates"), "1.2.3");
+        long templates;
+        try (var files = Files.walk(Path.of("auto-discovery-templates"))) {
+            templates = files.filter(f -> f.toString().endsWith(".json")).count();
+        }
+
+        DeviceDiscovery.Device device = discovery.device("123", 0);
+
+        assertEquals("homeassistant/device/devireg_123/config", device.topic());
+        JsonObject payload = config(device.payload());
+        assertEquals("DeviReg 123", payload.getAsJsonObject("device").get("name").getAsString());
+        assertEquals("1.2.3", payload.getAsJsonObject("origin").get("sw_version").getAsString());
+        JsonObject components = payload.getAsJsonObject("components");
+        assertEquals(templates, components.size());
+        assertEquals(templates, device.legacyTopics().size());
+        assertTrue(device.legacyTopics().contains("homeassistant/climate/123_devi_thermostat/config"));
+        assertEquals(List.of("homeassistant/binary_sensor/123_binary_sensor_cloud_connected/config"),
+                device.removedTopics());
+
+        JsonObject climate = components.getAsJsonObject("123_devi_thermostat");
+        assertEquals("climate", climate.get("platform").getAsString());
+        assertFalse(climate.has("device"));
+        assertEquals("id_123_devi_thermostat", climate.get("unique_id").getAsString());
+        assertEquals(1, climate.getAsJsonArray("availability").size());
+
+        JsonObject room = components.getAsJsonObject("123_temperature_room");
+        assertEquals("sensor", room.get("platform").getAsString());
+        assertEquals("devi/state/123/temperature_room", room.get("state_topic").getAsString());
+        assertEquals(2, room.getAsJsonArray("availability").size());
+    }
+
+    @Test
+    void anInvalidTemplateOnlyLosesItsEntity(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("broken.json"), "{ not json");
+        Files.writeString(folder.resolve("room.json"), "{\"topic\": \"homeassistant/sensor/${deviceSN}_room/config\","
+                + "\"template\": {\"state_topic\": \"devi/state/${deviceSN}/temperature_room\"}}");
+
+        DeviceDiscovery.Device device = new DeviceDiscovery(folder, "1").device("123", 0);
+
+        JsonObject components = config(device.payload()).getAsJsonObject("components");
+        assertEquals(1, components.size());
+        assertTrue(components.has("123_room"));
+        // No template defines the device: a default one
+        assertEquals("DeviReg 123", config(device.payload()).getAsJsonObject("device").get("name").getAsString());
     }
 }

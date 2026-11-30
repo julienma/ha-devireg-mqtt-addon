@@ -3,7 +3,7 @@ package io.homeassistant.binding.danfoss.internal;
 import java.io.IOException;
 import java.io.InputStream;
 
-import  jakarta.xml.bind.DatatypeConverter;
+import java.util.HexFormat;
 
 import io.homeassistant.binding.danfoss.internal.protocol.Dominion;
 import org.slf4j.Logger;
@@ -53,7 +53,7 @@ public class DeviSmartConnection extends PeerConnection {
             if (packetLen > length) {
                 // Packet header specifies more bytes than we have. The packet is clearly malformed.
                 logger.warn("Malformed data at position {}; size exceeds buffer", offset);
-                logger.warn(DatatypeConverter.printHexBinary(data));
+                logger.warn(HexFormat.of().withUpperCase().formatHex(data));
                 break; // Drop the rest of data and continue
             }
 

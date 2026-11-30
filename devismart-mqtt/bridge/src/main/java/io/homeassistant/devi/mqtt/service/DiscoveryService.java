@@ -7,11 +7,9 @@ import io.github.sonic_amiga.opensdg.java.GridConnection;
 import io.github.sonic_amiga.opensdg.java.PairingConnection;
 import io.github.sonic_amiga.opensdg.java.PeerConnection;
 import io.github.sonic_amiga.opensdg.java.SDG;
-import io.homeassistant.binding.danfoss.internal.DanfossBindingConfig;
-import io.homeassistant.binding.danfoss.internal.DeviRegHandler;
 import io.homeassistant.binding.danfoss.internal.GridConnectionKeeper;
+import io.homeassistant.binding.danfoss.internal.Thermostat;
 import io.homeassistant.binding.danfoss.internal.protocol.DominionConfiguration;
-import org.osgi.service.cm.ConfigurationAdmin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,11 +26,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 public class DiscoveryService {
-
-    static {
-        // We are in the process of development, so we want to see everything
-        System.setProperty("org.slf4j.simplelogger.defaultlog", "info");
-    }
 
     private final static Logger logger = LoggerFactory.getLogger(DiscoveryService.class);
 
@@ -71,17 +64,12 @@ public class DiscoveryService {
         String defaultUsername = "ha-user";
         String username = getUsernameFromInput(defaultUsername);
 
-        Map<String, Object> configMap = new HashMap<>();
-        configMap.put("userName", username);
-
-        // Assuming ConfigurationAdmin instance is available
-        ConfigurationAdmin configAdmin = new MockConfigurationAdmin(); // Replace this with actual ConfigurationAdmin instance
-
-        // Calling the update method
-        DanfossBindingConfig.update(configMap, configAdmin);
+        // The bridge's identity on the grid: a new key pair, saved in devi_config.json
+        String privateKey = HexFormat.of().withUpperCase().formatHex(SDG.createPrivateKey());
+        GridConnectionKeeper.UpdatePrivateKey(privateKey);
 
         GridConnectionKeeper.AddUser();
-        String userName = DanfossBindingConfig.get().userName;
+        String userName = username;
         String houseName = null;
         GridConnection grid = null;
 
@@ -106,7 +94,7 @@ public class DiscoveryService {
         logger.debug("phonePeerID: {}", phonePeerID);
 
 
-        jsonMap.put("privateKey", DanfossBindingConfig.get().privateKey);
+        jsonMap.put("privateKey", privateKey);
         jsonMap.put("peerId", phonePeerID);
         jsonMap.put("userName", userName);
 
@@ -238,48 +226,32 @@ public class DiscoveryService {
         CountDownLatch latch = new CountDownLatch(roomsList.size());
         List<CompletableFuture<Void>> futures = new ArrayList<>();
 
-        configMap.put("privateKey", DanfossBindingConfig.get().privateKey);
-
         // Iterate over the list of devices, connect and extract SN
         for (Map<String, String> room : roomsList) {
-            for (Map.Entry<String, String> entry : room.entrySet()) {
-                if(entry.getKey() != "devicePeerID")
-                    continue;
+            String devicePeerID = room.get("devicePeerID");
 
-                if(configMap.containsKey("peerId"))
-                    configMap.replace("peerId", entry.getValue());
-                else
-                    configMap.put("peerId", entry.getValue());
+            // Create a CompletableFuture for the callback
+            CompletableFuture<Void> future = new CompletableFuture<>();
+            futures.add(future);
 
-                // Create a CompletableFuture for the callback
-                CompletableFuture<Void> future = new CompletableFuture<>();
-                futures.add(future);
+            Thermostat[] thermostat = new Thermostat[1];
+            thermostat[0] = new Thermostat(devicePeerID, devicePeerID, 0, (key, value) -> {
+                System.out.println("Parsing thermostat data - key: " + key + ", value: " + value);
 
+                if (key.equals("sys_serial_number") && !future.isDone()) {
+                    room.put("serialNumber", value);
+                    thermostat[0].stop();
 
-                DanfossBindingConfig.update(configMap, configAdmin);
-                DeviRegHandler deviRegHandler = new DeviRegHandler(new MockThing(entry.getValue()));
+                    future.complete(null); // Complete the CompletableFuture
+                    latch.countDown(); // Decrease the latch count
+                }
+            });
 
-                MockThingCallback reportingCallback = new MockThingCallback((key, value) -> {
+            System.out.println(String.format("Connecting to peer: %s", devicePeerID));
 
-                    System.out.println("Parsing thermostat data - key: " + key + ", value: " + value);
+            thermostat[0].start();
 
-                    if(!room.containsKey("sys_serial_number") && key == "sys_serial_number") {
-                        room.put("serialNumber", value);
-                        deviRegHandler.dispose();
-
-                        future.complete(null);  // Complete the CompletableFuture
-                        latch.countDown();  // Decrease the latch count
-                    }
-                });
-
-                deviRegHandler.setCallback(reportingCallback);
-
-                System.out.println(String.format("Connecting to peer: %s", entry.getValue()));
-
-                deviRegHandler.initialize();
-
-                Thread.sleep(3000);
-            }
+            Thread.sleep(3000);
         }
 
         System.out.println("Awaiting query completion");
