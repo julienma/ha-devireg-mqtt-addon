@@ -24,8 +24,12 @@ et [OpenSDG](https://github.com/Sonic-Amiga/opensdg-java).
 - Identifiants MQTT fournis par HA si aucun utilisateur n'est configuré.
 - Redémarrage automatique du pont après une erreur fatale ; option de niveau de journalisation.
 - Images préconstruites (GHCR) : plus de compilation sur la machine HA.
-- Capteur « Sensor cloud connected » filtré : certains thermostats l'envoient ON, OFF, OFF toutes
-  les ~7 s. ON est publié tout de suite, OFF seulement après 30 s sans ON.
+- Capteur « Sensor cloud connected » supprimé : certains thermostats l'envoient ON, OFF, OFF toutes
+  les ~7 s alors que leurs données arrivent ; « Device connected » donne l'état réel.
+- Cœur du pont réécrit sans openHAB : un fil d'exécution par thermostat, commandes rejouées dans
+  l'ordre une fois le mode du thermostat connu, publication MQTT qui ne bloque jamais les
+  thermostats, états retenus sur le broker, découverte par appareil.
+- Image allégée : runtime Java réduit aux modules utilisés (`jlink`), service s6 et bashio.
 - Le code Java corrigé est embarqué dans [`devismart-mqtt/bridge/`](devismart-mqtt/bridge/) : le
   build ne clone plus rien sur GitHub.
 

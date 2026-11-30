@@ -1,4 +1,25 @@
 <!-- https://developers.home-assistant.io/docs/add-ons/presentation#keeping-a-changelog -->
+## 0.6.0-patched
+- Device-based MQTT discovery: one message per thermostat instead of one per entity (about 50).
+  Entities created by older versions are migrated on the first start, keeping their entity ids
+  and history. Custom templates keep working, grouped the same way
+- "Sensor cloud connected" removed: its value did not reflect the connection (some thermostats
+  send ON, OFF, OFF every ~7 s while their data keeps flowing). "Device connected" does
+- All states are retained on the broker: Home Assistant gets them back by itself when it restarts
+- MQTT publishing never holds up the thermostats: they record the last value of each topic, a
+  single thread publishes them
+- Commands sent while a thermostat is disconnected go out once it has reconnected and reported its
+  mode, the mode first, instead of after a fixed delay. A target temperature goes to the setpoint
+  of the mode it was sent in
+- The add-on exits (and restarts with fresh credentials) when the broker refuses them, also after
+  a reconnection
+- Smaller and simpler image: a Java runtime reduced to the modules used (jlink), no package
+  installed on top of the base image, the bridge runs as an s6 service (restarted after a crash)
+  and the options are read with bashio
+- The bridge core no longer emulates openHAB: 11 dependencies fewer, a jar half the size
+- A malformed thermostat peer ID only affects that thermostat
+- The image is tested against a real broker before being published
+
 ## 0.5.5-patched
 - Prebuilt images (ghcr.io/julienma/{arch}-addon-devismart-mqtt): installs and updates download the
   image instead of compiling the bridge on the Home Assistant host for 10 to 20 minutes

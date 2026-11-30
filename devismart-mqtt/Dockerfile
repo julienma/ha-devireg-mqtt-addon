@@ -10,7 +10,7 @@ RUN mvn -B -q dependency:go-offline
 COPY bridge/src ./src
 RUN mvn -B -q package -DskipTests
 RUN jlink --add-modules "$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps target/ha-devi-mqtt.jar)" \
-        --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /opt/java
+        --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /jre
 
 # Home Assistant base image: s6-overlay runs the bridge (rootfs/etc/s6-overlay), bashio reads the
 # add-on options
@@ -19,7 +19,7 @@ ARG BUILD_VERSION=dev
 ENV DEVISMART_VERSION=${BUILD_VERSION} \
     PATH="/opt/java/bin:${PATH}"
 
-COPY --from=build /opt/java /opt/java
+COPY --from=build /jre /opt/java
 COPY --from=build /app/target/ha-devi-mqtt.jar /app/ha-devi-mqtt.jar
 COPY bridge/auto-discovery-templates /app/auto-discovery-templates
 COPY rootfs /
